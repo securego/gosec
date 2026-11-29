@@ -538,6 +538,9 @@ func (ra *RangeAnalyzer) isNonNegativeRecursive(v ssa.Value) bool {
 			}
 		}
 		if callee := v.Call.StaticCallee(); callee != nil {
+			if _, ok := mathBitsCountMax(callee); ok {
+				return true
+			}
 			name := callee.String()
 			if strings.Contains(name, "UnixMilli") || strings.Contains(name, "UnixMicro") || strings.Contains(name, "UnixNano") {
 				return true
@@ -1039,6 +1042,14 @@ func (ra *RangeAnalyzer) ComputeRange(v ssa.Value, block *ssa.BasicBlock) *range
 					res.isRangeCheck = true
 				}
 			}
+		} else if callee := v.Call.StaticCallee(); callee != nil {
+			if maxVal, ok := mathBitsCountMax(callee); ok {
+				res.minValue = 0
+				res.maxValue = maxVal
+				res.minValueSet = true
+				res.maxValueSet = true
+				res.isRangeCheck = true
+			}
 		}
 	case *ssa.Phi:
 		isSrcUnsigned := isUint(v)
@@ -1294,6 +1305,33 @@ func unsignedSubCannotWrap(res *rangeResult, val int64) bool {
 		minValue = res.minValue
 	}
 	return minValue >= toUint64(val)
+}
+
+// mathBitsCountMax returns the largest value a math/bits function that counts
+// bits can return, such as 64 for Len64 or 8 for OnesCount8, and whether fn is
+// one of them. The functions without a size suffix take a uint, which has at
+// most 64 bits.
+func mathBitsCountMax(fn *ssa.Function) (uint64, bool) {
+	if fn.Pkg == nil || fn.Pkg.Pkg.Path() != "math/bits" {
+		return 0, false
+	}
+	for _, prefix := range []string{"LeadingZeros", "TrailingZeros", "OnesCount", "Len"} {
+		size, ok := strings.CutPrefix(fn.Name(), prefix)
+		if !ok {
+			continue
+		}
+		switch size {
+		case "8":
+			return 8, true
+		case "16":
+			return 16, true
+		case "32":
+			return 32, true
+		case "", "64":
+			return 64, true
+		}
+	}
+	return 0, false
 }
 
 func updateExplicitValues(result *rangeResult, val int64) {
