@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
+	"go/types"
 
 	"github.com/securego/gosec/v2"
 	"github.com/securego/gosec/v2/issue"
@@ -51,13 +53,59 @@ func (w *weakKeyStrength) checkBits(n ast.Node, expr ast.Expr, c *gosec.Context)
 }
 
 // rsaKeyBits resolves integer compile-time constants, including named
-// constants and expressions such as 1<<10.
+// constants and expressions such as 1<<10, and local variables that are set
+// once from such a constant (bits := 1024).
 func rsaKeyBits(expr ast.Expr, c *gosec.Context) (int64, bool) {
 	if tv, ok := c.Info.Types[expr]; ok && tv.Value != nil && tv.Value.Kind() == constant.Int {
 		return constant.Int64Val(tv.Value)
 	}
+	if ident, ok := ast.Unparen(expr).(*ast.Ident); ok {
+		if value := localVarValue(ident, c); value != nil && !assignedAfterDecl(ident, c) {
+			return rsaKeyBits(value, c)
+		}
+	}
 	bits, err := gosec.GetInt(expr)
 	return bits, err == nil
+}
+
+// assignedAfterDecl reports whether the local variable ident refers to may
+// change after its declaration: it is assigned again, incremented or
+// decremented, used as a range variable, or has its address taken. Only the
+// variable's scope is searched, since nothing outside it can name it.
+func assignedAfterDecl(ident *ast.Ident, c *gosec.Context) bool {
+	v, ok := c.Info.Uses[ident].(*types.Var)
+	if !ok {
+		return true
+	}
+	file := gosec.ContainingFile(v, c)
+	if file == nil {
+		return true
+	}
+	start, end := v.Parent().Pos(), v.Parent().End()
+	refersToV := func(e ast.Expr) bool {
+		id, ok := ast.Unparen(e).(*ast.Ident)
+		return ok && c.Info.Uses[id] == v
+	}
+	changed := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		if changed || n == nil || n.End() < start || n.Pos() > end {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range n.Lhs {
+				changed = changed || refersToV(lhs)
+			}
+		case *ast.IncDecStmt:
+			changed = refersToV(n.X)
+		case *ast.RangeStmt:
+			changed = (n.Key != nil && refersToV(n.Key)) || (n.Value != nil && refersToV(n.Value))
+		case *ast.UnaryExpr:
+			changed = n.Op == token.AND && refersToV(n.X)
+		}
+		return !changed
+	})
+	return changed
 }
 
 // NewWeakKeyStrength builds a rule that detects RSA keys < 2048 bits

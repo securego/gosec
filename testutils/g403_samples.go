@@ -126,4 +126,93 @@ func generate(bits int) {
 	_, _ = rsa.GenerateMultiPrimeKey(rand.Reader, 2, bits)
 }
 `}, 0, gosec.NewConfig()},
+	// A local variable set once from a constant is checked like the constant.
+	{[]string{`
+package main
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func main() {
+	bits := 1024
+	_, _ = rsa.GenerateKey(rand.Reader, bits)
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func main() {
+	var bits = 1 << 10
+	_, _ = rsa.GenerateMultiPrimeKey(rand.Reader, 2, bits)
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func main() {
+	bits := 4096
+	_, _ = rsa.GenerateKey(rand.Reader, bits)
+}
+`}, 0, gosec.NewConfig()},
+	// The variable may hold another value by the time of the call.
+	{[]string{`
+package main
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"os"
+)
+
+func main() {
+	bits := 1024
+	if len(os.Args) > 1 {
+		bits = 4096
+	}
+	_, _ = rsa.GenerateKey(rand.Reader, bits)
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"flag"
+)
+
+func main() {
+	bits := 1024
+	flag.IntVar(&bits, "bits", 4096, "key size")
+	flag.Parse()
+	_, _ = rsa.GenerateKey(rand.Reader, bits)
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func main() {
+	bits := 1024
+	grow := func() { bits *= 4 }
+	grow()
+	_, _ = rsa.GenerateKey(rand.Reader, bits)
+}
+`}, 0, gosec.NewConfig()},
 }
