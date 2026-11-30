@@ -100,9 +100,17 @@ func matchMethod(n ast.Node, c *gosec.Context, fullNames ...string) (*ast.CallEx
 
 // fileModeValue resolves integer compile-time constants, including named
 // constants, constant expressions (e.g. 0600|0066), and type conversions.
+// fileModeValue resolves integer compile-time constants, such as 0o777 or
+// os.FileMode(0o777), and local variables that are set once from such a
+// constant (mode := os.FileMode(0o777)).
 func fileModeValue(expr ast.Expr, c *gosec.Context) (int64, bool) {
 	if tv, ok := c.Info.Types[expr]; ok && tv.Value != nil && tv.Value.Kind() == constant.Int {
 		return constant.Int64Val(tv.Value)
+	}
+	if ident, ok := ast.Unparen(expr).(*ast.Ident); ok {
+		if value := localVarValue(ident, c); value != nil && !assignedAfterDecl(ident, c) {
+			return fileModeValue(value, c)
+		}
 	}
 	mode, err := gosec.GetInt(expr)
 	return mode, err == nil

@@ -132,4 +132,19 @@ func main() {
 	_ = root.WriteFile("dat1", []byte("hello"), 0600)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	perm := os.FileMode(0644)
+	if err := os.WriteFile("/tmp/thing", []byte("data"), perm); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
 }
