@@ -727,6 +727,94 @@ func main() {
 	fmt.Println(placeholder)
 }
 `}, 0, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	token := "` + fakeGitHubOAuth + `"
+	fmt.Println(token)
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	token := "` + fakeGitHubUser + `"
+	fmt.Println(token)
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+func main() {
+	_ = map[string]string{
+		"github_refresh": "` + fakeGitHubRefresh + `",
+	}
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	token := "` + fakeGitLabPAT + `"
+	fmt.Println(token)
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	token := "` + fakeNpmToken + `"
+	fmt.Println(token)
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+func main() {
+	_ = map[string]string{
+		"hf_token": "` + fakeHuggingFaceToken + `",
+	}
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	placeholder := "gho_SHORT"
+	fmt.Println(placeholder)
+}
+`}, 0, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	placeholder := "glpat-short"
+	fmt.Println(placeholder)
+}
+`}, 0, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	placeholder := "hf_notarealtoken"
+	fmt.Println(placeholder)
+}
+`}, 0, gosec.NewConfig()},
 	}
 )
 
@@ -736,4 +824,15 @@ var (
 	fakeAnthropicKey     = "sk-ant-" + "api03-" + strings.Repeat("Xr7mQ2vLp9", 9) + "Tz4" + "AA"
 	fakeOpenAIProjectKey = "sk-" + "proj-" + strings.Repeat("Xr7mQ2vLp9", 5) + "T3Blbk" + "FJ" + strings.Repeat("Tz4WkC8nB1", 5)
 	fakeOpenAILegacyKey  = "sk-" + "Xr7mQ2vLp9Tz4WkC8nB1" + "T3Blbk" + "FJ" + "Tz4WkC8nB1Xr7mQ2vLp9"
+)
+
+// Fake tokens in the documented formats. They are assembled from parts so the
+// full token never appears in this file and secret scanners don't flag it.
+var (
+	fakeGitHubOAuth      = "gho_" + "Xr7mQ2vLp9Tz4WkC8nB1" + "AbCdEfGhIjKlMnOp"
+	fakeGitHubUser       = "ghu_" + "Xr7mQ2vLp9Tz4WkC8nB1" + "CdEfGhIjKlMnOpQr"
+	fakeGitHubRefresh    = "ghr_" + "Xr7mQ2vLp9Tz4WkC8nB1" + "EfGhIjKlMnOpQrSt"
+	fakeGitLabPAT        = "glpat-" + "Xr7mQ2vLp9Tz4WkC8nB1"
+	fakeNpmToken         = "npm_" + "Xr7mQ2vLp9Tz4WkC8nB1" + "AbCdEfGhIjKlMnOp"
+	fakeHuggingFaceToken = "hf_" + "Xr7mQ2vLp9Tz4WkC8nB1" + "AbCdEfGhIjKlMn"
 )
