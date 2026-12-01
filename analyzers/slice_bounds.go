@@ -599,7 +599,7 @@ func (s *sliceBoundsState) trackSliceBounds(depth int, sliceCap int, slice ssa.N
 		if res == nil { // visiting
 			return
 		}
-		*violations = append(*violations, res.violations...)
+		*violations = appendUniqueInstrs(*violations, res.violations)
 		maps.Copy(ifs, res.ifs)
 		return
 	}
@@ -655,9 +655,34 @@ func (s *sliceBoundsState) trackSliceBounds(depth int, sliceCap int, slice ssa.N
 		}
 	}
 
-	*violations = append(*violations, *localViolations...)
+	*violations = appendUniqueInstrs(*violations, *localViolations)
 	maps.Copy(ifs, localIfs)
 	s.trackCache[key] = res
+}
+
+// appendUniqueInstrs appends to dst the instructions of src that dst does not
+// already hold. Merging a cached result into its caller with a plain append
+// re-copies every violation once per path that reaches the cached node, so a
+// recursive function passing s[1:] through several call sites made the lists
+// grow without bound while holding only a handful of distinct instructions.
+// The violations are only used as a set by the caller, so keeping one copy of
+// each loses nothing.
+func appendUniqueInstrs(dst, src []ssa.Instruction) []ssa.Instruction {
+	if len(src) == 0 {
+		return dst
+	}
+	seen := make(map[ssa.Instruction]struct{}, len(dst)+len(src))
+	for _, instr := range dst {
+		seen[instr] = struct{}{}
+	}
+	for _, instr := range src {
+		if _, ok := seen[instr]; ok {
+			continue
+		}
+		seen[instr] = struct{}{}
+		dst = append(dst, instr)
+	}
+	return dst
 }
 
 func (s *sliceBoundsState) extractIntValueIndexAddr(refinstr *ssa.IndexAddr, sliceCap int) (int, error) {

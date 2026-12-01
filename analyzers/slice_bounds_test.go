@@ -21,6 +21,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/analysis"
@@ -592,6 +593,65 @@ func f() {
 			issues := runSliceBoundsTest(t, tt.src)
 			if len(issues) != tt.wantIssues {
 				t.Fatalf("expected %d issues, got %d", tt.wantIssues, len(issues))
+			}
+		})
+	}
+}
+
+// recursiveSubsliceSrc returns a function that passes parts[1:] to itself from
+// callSites different call sites, called with a one-element slice literal.
+func recursiveSubsliceSrc(callSites int) string {
+	var sb strings.Builder
+	sb.WriteString("package p\n\nfunc rec(parts []string, n int) int {\n\tif len(parts) == 0 {\n\t\treturn 0\n\t}\n\tif len(parts) > 2 && parts[2] == \"x\" {\n\t\treturn 1\n\t}\n\tswitch n {\n")
+	for i := 1; i <= callSites; i++ {
+		fmt.Fprintf(&sb, "\tcase %d:\n\t\treturn rec(parts[1:], n+%d)\n", i, i)
+	}
+	sb.WriteString("\t}\n\treturn 0\n}\n\nfunc use() int {\n\treturn rec([]string{\"a\"}, 1)\n}\n")
+	return sb.String()
+}
+
+// TestTrackSliceBoundsRecursiveSubsliceNoDuplicates guards against the
+// violation lists growing with every path that reaches a cached node. Before
+// the fix, 4 call sites produced 748978 entries for 5 distinct instructions
+// and 6 call sites 8143586 entries for 7, exhausting memory on real code.
+func TestTrackSliceBoundsRecursiveSubsliceNoDuplicates(t *testing.T) {
+	for _, callSites := range []int{1, 4, 32} {
+		t.Run(fmt.Sprintf("%d call sites", callSites), func(t *testing.T) {
+			pkg := buildTestSSA(t, recursiveSubsliceSrc(callSites))
+			use := pkg.Func("use")
+			if use == nil {
+				t.Fatal("function use not found")
+			}
+			var slice *ssa.Slice
+			for _, block := range use.Blocks {
+				for _, instr := range block.Instrs {
+					if s, ok := instr.(*ssa.Slice); ok {
+						if _, ok := s.X.(*ssa.Alloc); ok {
+							slice = s
+						}
+					}
+				}
+			}
+			if slice == nil {
+				t.Fatal("slice of the literal's backing array not found")
+			}
+			sliceCap, ok := extractArrayLen(slice.X.Type())
+			if !ok {
+				t.Fatalf("no array length for %v", slice.X.Type())
+			}
+			l, h, maxIdx := GetSliceBounds(slice)
+
+			state := newSliceBoundsState(&analysis.Pass{})
+			defer state.Release()
+			var violations []ssa.Instruction
+			state.trackSliceBounds(0, ComputeSliceNewCap(l, h, maxIdx, sliceCap), slice, &violations, map[ssa.If]*ssa.BinOp{})
+
+			distinct := make(map[ssa.Instruction]struct{}, len(violations))
+			for _, v := range violations {
+				distinct[v] = struct{}{}
+			}
+			if len(violations) != len(distinct) {
+				t.Fatalf("violations hold duplicates: %d entries for %d distinct instructions", len(violations), len(distinct))
 			}
 		})
 	}
