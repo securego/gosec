@@ -1022,4 +1022,465 @@ func main() {
 	defer rows.Close()
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+// strconv.Itoa appended to a query - safe
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += " LIMIT " + strconv.Itoa(n)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// strconv.Itoa concatenated in the query argument - safe
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	n := len(os.Args)
+	rows, err := db.Query("SELECT * FROM foo LIMIT " + strconv.Itoa(n))
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// strconv.FormatInt in the declaration of a query - safe
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	n := int64(len(os.Args))
+	query := "SELECT * FROM foo LIMIT " + strconv.FormatInt(n, 10)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// strconv.FormatUint and FormatBool, parenthesized - safe
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += (" AND a = " + strconv.FormatUint(uint64(n), 16)) + " AND b = " + (strconv.FormatBool(n > 1))
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// dot-imported strconv.Itoa - safe
+package main
+
+import (
+	"database/sql"
+	"os"
+	. "strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += Itoa(n)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// safe formatting call inside an appended concatenation - safe
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += " LIMIT " + fmt.Sprintf("%d", n)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// strconv.Quote does not make input safe for SQL - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += " AND name = " + strconv.Quote(os.Args[n-1])
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// local function named Itoa - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+)
+
+func Itoa(i int) string { return os.Args[i] }
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += " AND name = " + Itoa(n)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// method named Itoa - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+)
+
+type converter struct{}
+
+func (converter) Itoa(i int) string { return os.Args[i] }
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	var strconv converter
+	query += " AND name = " + strconv.Itoa(n)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// function variable first set to strconv.Itoa - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	convert := strconv.Itoa
+	convert = func(i int) string { return os.Args[i] }
+	query += " AND name = " + convert(n)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// tainted value after a safe conversion - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += " LIMIT " + strconv.Itoa(n) + os.Args[1]
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// tainted value before a safe conversion - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += os.Args[1] + strconv.Itoa(n)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// strconv.FormatInt in a base that can spell words - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += " ORDER BY " + strconv.FormatInt(int64(n), 36)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// strconv.FormatInt in a variable base - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += " ORDER BY " + strconv.FormatInt(int64(n), n)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// strconv.FormatUint taking both arguments from a call - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func parts() (uint64, int) { return uint64(len(os.Args)), 36 }
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	query += " ORDER BY " + strconv.FormatUint(parts())
+	_ = n
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// reassigned variable in parentheses - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	name := " AND name = 1"
+	name = os.Args[n-1]
+	query += (name)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// reassigned variable in parentheses beside a constant - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	name := " AND name = 1"
+	name = os.Args[n-1]
+	query += (name + " ")
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// reassigned variable beside a safe conversion - should flag
+package main
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	query := "SELECT * FROM foo WHERE 1=1"
+	n := len(os.Args)
+	name := " AND name = "
+	name = os.Args[n-1]
+	query += name + strconv.Itoa(n)
+	rows, err := db.Query(query)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
 }
