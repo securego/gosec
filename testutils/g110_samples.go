@@ -236,4 +236,85 @@ func main() {
 	fmt.Println(len(data))
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"compress/gzip"
+	"fmt"
+	"io"
+	"os"
+)
+
+func main() {
+	f, err := os.Open("data.gz")
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+
+	var r, gzErr = gzip.NewReader(f)
+	if gzErr != nil {
+		panic(gzErr)
+	}
+	defer r.Close()
+
+	data, err := io.ReadAll(r)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(len(data))
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"bytes"
+	"compress/flate"
+	"io"
+	"os"
+)
+
+func main() {
+	var buf bytes.Buffer
+	var r = flate.NewReader(&buf)
+	defer r.Close()
+
+	_, err := io.Copy(os.Stdout, r)
+	if err != nil {
+		panic(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"compress/gzip"
+	"fmt"
+	"io"
+	"os"
+)
+
+func main() {
+	f, err := os.Open("data.gz")
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+
+	var r, gzErr = gzip.NewReader(f)
+	if gzErr != nil {
+		panic(gzErr)
+	}
+	defer r.Close()
+
+	data, err := io.ReadAll(io.LimitReader(r, 1<<20))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(len(data))
+}
+`}, 0, gosec.NewConfig()},
 }

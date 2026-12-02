@@ -55,16 +55,15 @@ func (d *decompressionBombCheck) Match(node ast.Node, ctx *gosec.Context) (*issu
 	switch n := node.(type) {
 	case *ast.AssignStmt:
 		for i, expr := range n.Rhs {
-			if callExpr, ok := expr.(*ast.CallExpr); ok && containsReaderCall(callExpr, ctx, d.readerCalls) {
-				if i < len(n.Lhs) {
-					if idt, ok := n.Lhs[i].(*ast.Ident); ok && idt.Name != "_" {
-						if obj := ctx.Info.ObjectOf(idt); obj != nil {
-							if v, ok := obj.(*types.Var); ok {
-								readerVars[v] = struct{}{}
-							}
-						}
-					}
-				}
+			if i < len(n.Lhs) {
+				d.trackReader(expr, n.Lhs[i], ctx, readerVars)
+			}
+		}
+	case *ast.ValueSpec:
+		// var r, err = gzip.NewReader(f)
+		for i, expr := range n.Values {
+			if i < len(n.Names) {
+				d.trackReader(expr, n.Names[i], ctx, readerVars)
 			}
 		}
 	case *ast.CallExpr:
@@ -82,6 +81,21 @@ func (d *decompressionBombCheck) Match(node ast.Node, ctx *gosec.Context) (*issu
 	}
 
 	return nil, nil
+}
+
+// trackReader records lhs as a decompression reader when rhs creates one.
+func (d *decompressionBombCheck) trackReader(rhs ast.Expr, lhs ast.Expr, ctx *gosec.Context, readerVars map[*types.Var]struct{}) {
+	callExpr, ok := rhs.(*ast.CallExpr)
+	if !ok || !containsReaderCall(callExpr, ctx, d.readerCalls) {
+		return
+	}
+	idt, ok := lhs.(*ast.Ident)
+	if !ok || idt.Name == "_" {
+		return
+	}
+	if v, ok := ctx.Info.ObjectOf(idt).(*types.Var); ok {
+		readerVars[v] = struct{}{}
+	}
 }
 
 func isTrackedReader(arg ast.Expr, ctx *gosec.Context, readerVars map[*types.Var]struct{}) bool {
@@ -118,5 +132,5 @@ func NewDecompressionBombCheck(id string, _ gosec.Config) (gosec.Rule, []ast.Nod
 	rule.readAllCalls.Add("io", "ReadAll")
 	rule.readAllCalls.Add("io/ioutil", "ReadAll")
 
-	return rule, []ast.Node{(*ast.AssignStmt)(nil), (*ast.CallExpr)(nil)}
+	return rule, []ast.Node{(*ast.AssignStmt)(nil), (*ast.ValueSpec)(nil), (*ast.CallExpr)(nil)}
 }
