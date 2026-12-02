@@ -196,4 +196,55 @@ func main() {
 	_ = root.Chmod("somefile", 0400)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	mode := os.FileMode(0777)
+	f, err := os.OpenFile("/tmp/thing", os.O_CREATE|os.O_WRONLY, mode)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer f.Close()
+	var chmodMode os.FileMode = 0o666
+	if err := os.Chmod("/tmp/thing", chmodMode); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 2, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func setMode(private bool) {
+	mode := os.FileMode(0600)
+	f, err := os.OpenFile("/tmp/thing", os.O_CREATE|os.O_WRONLY, mode)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer f.Close()
+	chmodMode := os.FileMode(0777)
+	if private {
+		chmodMode = 0600
+	}
+	if err := os.Chmod("/tmp/thing", chmodMode); err != nil {
+		fmt.Println(err)
+	}
+}
+
+func main() {
+	setMode(true)
+}
+`}, 0, gosec.NewConfig()},
 }

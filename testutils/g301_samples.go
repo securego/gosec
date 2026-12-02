@@ -122,4 +122,19 @@ func main() {
 	_ = root.MkdirAll("mydir/a/b", 0700)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	var perm os.FileMode = 0777
+	if err := os.MkdirAll("/tmp/mydir", perm); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
 }
