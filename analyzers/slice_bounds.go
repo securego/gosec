@@ -21,6 +21,7 @@ import (
 	"go/types"
 	"maps"
 	"math"
+	"slices"
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
@@ -599,7 +600,7 @@ func (s *sliceBoundsState) trackSliceBounds(depth int, sliceCap int, slice ssa.N
 		if res == nil { // visiting
 			return
 		}
-		*violations = append(*violations, res.violations...)
+		*violations = appendUniqueInstructions(*violations, res.violations)
 		maps.Copy(ifs, res.ifs)
 		return
 	}
@@ -655,9 +656,21 @@ func (s *sliceBoundsState) trackSliceBounds(depth int, sliceCap int, slice ssa.N
 		}
 	}
 
-	*violations = append(*violations, *localViolations...)
+	*violations = appendUniqueInstructions(*violations, *localViolations)
 	maps.Copy(ifs, localIfs)
 	s.trackCache[key] = res
+}
+
+// appendUniqueInstructions appends the instructions from src that are not already in dst.
+// Cached results are merged once per path reaching them, so plain appends would
+// duplicate them on every path and grow exponentially with the number of call sites.
+func appendUniqueInstructions(dst, src []ssa.Instruction) []ssa.Instruction {
+	for _, instr := range src {
+		if !slices.Contains(dst, instr) {
+			dst = append(dst, instr)
+		}
+	}
+	return dst
 }
 
 func (s *sliceBoundsState) extractIntValueIndexAddr(refinstr *ssa.IndexAddr, sliceCap int) (int, error) {
