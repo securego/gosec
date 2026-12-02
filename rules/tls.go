@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -100,29 +101,32 @@ func (t *insecureConfigTLS) resolveTLSVersion(expr ast.Expr, c *gosec.Context) i
 		return val
 	}
 
-	if se, ok := expr.(*ast.SelectorExpr); ok {
-		if x, ok := se.X.(*ast.Ident); ok {
-			if ip, ok := gosec.GetImportPath(x.Name, c); ok && ip == "crypto/tls" {
-				return t.mapVersion(se.Sel.Name)
-			}
+	if tv, ok := c.Info.Types[expr]; ok && tv.Value != nil && tv.Value.Kind() == constant.Int {
+		if val, exact := constant.Int64Val(tv.Value); exact {
+			return val
 		}
 	}
 
-	if id, ok := expr.(*ast.Ident); ok {
-		obj := c.Info.ObjectOf(id)
-		if obj != nil {
-			init := t.findDefinition(obj, c)
-			if init != nil {
-				if val, err := gosec.GetInt(init); err == nil {
-					return val
-				}
-				if se, ok := init.(*ast.SelectorExpr); ok {
-					if x, ok := se.X.(*ast.Ident); ok {
-						if ip, ok := gosec.GetImportPath(x.Name, c); ok && ip == "crypto/tls" {
-							return t.mapVersion(se.Sel.Name)
-						}
-					}
-				}
+	switch e := expr.(type) {
+	case *ast.SelectorExpr:
+		if x, ok := e.X.(*ast.Ident); ok {
+			if ip, ok := gosec.GetImportPath(x.Name, c); ok && ip == "crypto/tls" {
+				return t.mapVersion(e.Sel.Name)
+			}
+		}
+	case *ast.ParenExpr:
+		return t.resolveTLSVersion(e.X, c)
+	case *ast.CallExpr:
+		// A type conversion such as uint16(v) keeps the value of v.
+		if len(e.Args) == 1 {
+			if tv, ok := c.Info.Types[e.Fun]; ok && tv.IsType() {
+				return t.resolveTLSVersion(e.Args[0], c)
+			}
+		}
+	case *ast.Ident:
+		if obj := c.Info.ObjectOf(e); obj != nil {
+			if init := t.findDefinition(obj, c); init != nil {
+				return t.resolveTLSVersion(init, c)
 			}
 		}
 	}
