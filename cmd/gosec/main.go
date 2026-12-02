@@ -602,7 +602,9 @@ func run() int {
 	}
 
 	// Create output report
-	rootPaths, err := getRootPaths(flag.Args())
+	// with -r and no arguments flag.Args() is empty, so use the paths that were scanned; the
+	// sarif and sonarqube reports print file paths relative to these roots.
+	rootPaths, err := getRootPaths(paths)
 	if err != nil {
 		logger.Printf("Failed to get root paths: %v", err)
 		return exitFailure
