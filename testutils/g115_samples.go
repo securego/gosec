@@ -2135,4 +2135,29 @@ func subVarsNoWrap(x, y uint) uint8 {
 	return 0
 }
 	`}, 0, gosec.NewConfig()},
+	// math/bits counting functions return at most the operand width.
+	{[]string{`
+package main
+
+import "math/bits"
+
+func widths(x uint64, y uint32, z uint) (uint8, uint8, uint8, uint8, int8) {
+	return uint8(bits.Len64(x)), uint8(bits.LeadingZeros32(y)),
+		uint8(bits.TrailingZeros(z)), uint8(bits.OnesCount64(x)), int8(bits.Len64(x))
+}
+
+func narrow(b uint8, h uint16) (int8, int8) {
+	return int8(bits.Len8(b)), int8(bits.OnesCount16(h))
+}
+	`}, 0, gosec.NewConfig()},
+	// Negative: arithmetic on a bit count, and math/bits functions that
+	// do not count bits, can still overflow.
+	{[]string{`
+package main
+
+import "math/bits"
+
+func scaled(x uint64) uint8   { return uint8(bits.Len64(x) * 8) }
+func reversed(x uint64) uint8 { return uint8(bits.Reverse64(x)) }
+	`}, 2, gosec.NewConfig()},
 }
