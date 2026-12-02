@@ -17,7 +17,6 @@
 package rules
 
 import (
-	"crypto/tls"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -39,17 +38,6 @@ type insecureConfigTLS struct {
 	actualMaxVersion int64
 	minVersionSet    bool
 	maxVersionSet    bool
-}
-
-var tlsVersionMap = map[string]int64{
-	"VersionTLS10": tls.VersionTLS10,
-	"VersionTLS11": tls.VersionTLS11,
-	"VersionTLS12": tls.VersionTLS12,
-	"VersionTLS13": tls.VersionTLS13,
-}
-
-func (t *insecureConfigTLS) mapVersion(version string) int64 {
-	return tlsVersionMap[version]
 }
 
 func (t *insecureConfigTLS) processTLSCipherSuites(n ast.Node, c *gosec.Context) *issue.Issue {
@@ -108,12 +96,6 @@ func (t *insecureConfigTLS) resolveTLSVersion(expr ast.Expr, c *gosec.Context) i
 	}
 
 	switch e := expr.(type) {
-	case *ast.SelectorExpr:
-		if x, ok := e.X.(*ast.Ident); ok {
-			if ip, ok := gosec.GetImportPath(x.Name, c); ok && ip == "crypto/tls" {
-				return t.mapVersion(e.Sel.Name)
-			}
-		}
 	case *ast.ParenExpr:
 		return t.resolveTLSVersion(e.X, c)
 	case *ast.CallExpr:

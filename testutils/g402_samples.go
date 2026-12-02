@@ -401,6 +401,17 @@ func main() {
 }
 `}, 1, gosec.NewConfig()},
 	{[]string{`
+// MinVersion variable wrapped in parentheses
+package main
+
+import "crypto/tls"
+
+func main() {
+	minVersion := uint16(tls.VersionTLS10)
+	_ = &tls.Config{MinVersion: (minVersion)}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
 // MinVersion TLS 1.2 through a type conversion (no issue)
 package main
 
