@@ -17,9 +17,9 @@
 package rules
 
 import (
-	"crypto/tls"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -38,17 +38,6 @@ type insecureConfigTLS struct {
 	actualMaxVersion int64
 	minVersionSet    bool
 	maxVersionSet    bool
-}
-
-var tlsVersionMap = map[string]int64{
-	"VersionTLS10": tls.VersionTLS10,
-	"VersionTLS11": tls.VersionTLS11,
-	"VersionTLS12": tls.VersionTLS12,
-	"VersionTLS13": tls.VersionTLS13,
-}
-
-func (t *insecureConfigTLS) mapVersion(version string) int64 {
-	return tlsVersionMap[version]
 }
 
 func (t *insecureConfigTLS) processTLSCipherSuites(n ast.Node, c *gosec.Context) *issue.Issue {
@@ -100,29 +89,26 @@ func (t *insecureConfigTLS) resolveTLSVersion(expr ast.Expr, c *gosec.Context) i
 		return val
 	}
 
-	if se, ok := expr.(*ast.SelectorExpr); ok {
-		if x, ok := se.X.(*ast.Ident); ok {
-			if ip, ok := gosec.GetImportPath(x.Name, c); ok && ip == "crypto/tls" {
-				return t.mapVersion(se.Sel.Name)
-			}
+	if tv, ok := c.Info.Types[expr]; ok && tv.Value != nil && tv.Value.Kind() == constant.Int {
+		if val, exact := constant.Int64Val(tv.Value); exact {
+			return val
 		}
 	}
 
-	if id, ok := expr.(*ast.Ident); ok {
-		obj := c.Info.ObjectOf(id)
-		if obj != nil {
-			init := t.findDefinition(obj, c)
-			if init != nil {
-				if val, err := gosec.GetInt(init); err == nil {
-					return val
-				}
-				if se, ok := init.(*ast.SelectorExpr); ok {
-					if x, ok := se.X.(*ast.Ident); ok {
-						if ip, ok := gosec.GetImportPath(x.Name, c); ok && ip == "crypto/tls" {
-							return t.mapVersion(se.Sel.Name)
-						}
-					}
-				}
+	switch e := expr.(type) {
+	case *ast.ParenExpr:
+		return t.resolveTLSVersion(e.X, c)
+	case *ast.CallExpr:
+		// A type conversion such as uint16(v) keeps the value of v.
+		if len(e.Args) == 1 {
+			if tv, ok := c.Info.Types[e.Fun]; ok && tv.IsType() {
+				return t.resolveTLSVersion(e.Args[0], c)
+			}
+		}
+	case *ast.Ident:
+		if obj := c.Info.ObjectOf(e); obj != nil {
+			if init := t.findDefinition(obj, c); init != nil {
+				return t.resolveTLSVersion(init, c)
 			}
 		}
 	}

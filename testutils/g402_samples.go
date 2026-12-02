@@ -368,6 +368,61 @@ func main() {
 }
 `}, 1, gosec.NewConfig()},
 	{[]string{`
+// MinVersion held in a local variable through a type conversion
+package main
+
+import "crypto/tls"
+
+func main() {
+	minVersion := uint16(tls.VersionTLS10)
+	_ = &tls.Config{MinVersion: minVersion}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// MinVersion converted from an untyped local variable
+package main
+
+import "crypto/tls"
+
+func main() {
+	minVersion := tls.VersionTLS11
+	_ = &tls.Config{MinVersion: uint16(minVersion)}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// MaxVersion held in a local variable through a type conversion
+package main
+
+import "crypto/tls"
+
+func main() {
+	maxVersion := uint16(tls.VersionTLS11)
+	_ = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: maxVersion}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// MinVersion variable wrapped in parentheses
+package main
+
+import "crypto/tls"
+
+func main() {
+	minVersion := uint16(tls.VersionTLS10)
+	_ = &tls.Config{MinVersion: (minVersion)}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// MinVersion TLS 1.2 through a type conversion (no issue)
+package main
+
+import "crypto/tls"
+
+func main() {
+	minVersion := tls.VersionTLS12
+	_ = &tls.Config{MinVersion: uint16(minVersion)}
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
 // PreferServerCipherSuites unknown → low-confidence
 package main
 
