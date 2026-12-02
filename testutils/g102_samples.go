@@ -323,4 +323,61 @@ func main() {
 	defer conn.Close()
 }
 `}, 0, gosec.NewConfig()},
+	// Bind to all interfaces through a net.ListenConfig
+	{[]string{`
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+)
+
+func main() {
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "tcp", "0.0.0.0:2000")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer l.Close()
+}
+`}, 1, gosec.NewConfig()},
+	// Bind a packet listener to all interfaces through a *net.ListenConfig
+	{[]string{`
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+)
+
+func main() {
+	lc := &net.ListenConfig{KeepAlive: -1}
+	addr := ":5353"
+	conn, err := lc.ListenPacket(context.Background(), "udp", addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer conn.Close()
+}
+`}, 1, gosec.NewConfig()},
+	// Bind to localhost through a net.ListenConfig
+	{[]string{`
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+)
+
+func main() {
+	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:2000")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer l.Close()
+}
+`}, 0, gosec.NewConfig()},
 }
