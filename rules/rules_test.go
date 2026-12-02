@@ -51,6 +51,30 @@ var _ = Describe("gosec rules", func() {
 	})
 
 	Context("report correct errors for all samples", func() {
+		It("should report, not panic on, a strconv base that does not type-check", func() {
+			analyzer.LoadRules(rules.Generate(false, rules.NewRuleFilter(false, "G202")).RulesInfo())
+			pkg := testutils.NewTestPackage()
+			defer pkg.Close()
+			pkg.AddFile("main.go", `
+package main
+
+import (
+	"database/sql"
+	"strconv"
+)
+
+func main() {
+	db, _ := sql.Open("sqlite3", ":memory:")
+	db.Query("SELECT * FROM foo LIMIT " + strconv.FormatInt(10, 1i))
+	db.Query("SELECT * FROM foo LIMIT " + strconv.FormatUint(10, true))
+}
+`)
+			Expect(pkg.Build()).Should(Succeed())
+			Expect(analyzer.Process(buildTags, pkg.Path)).Should(Succeed())
+			issues, _, _ := analyzer.Report()
+			Expect(issues).Should(HaveLen(2))
+		})
+
 		It("should detect hardcoded credentials", func() {
 			runner("G101", testutils.SampleCodeG101)
 		})

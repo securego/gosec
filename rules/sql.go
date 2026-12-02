@@ -149,10 +149,72 @@ func isSafeFormatting(node ast.Node, ctx *gosec.Context) bool {
 	return true
 }
 
+// isSafeConversion reports whether node is a call to a strconv function whose
+// result holds only the digits or the truth value of its argument: Itoa,
+// FormatBool, or FormatInt and FormatUint in a constant base no higher than 16,
+// the highest that G201's safe verbs print. Higher bases can spell arbitrary
+// words.
+func isSafeConversion(node ast.Node, ctx *gosec.Context) bool {
+	call, ok := node.(*ast.CallExpr)
+	if !ok || ctx.Info == nil {
+		return false
+	}
+
+	var name *ast.Ident
+	switch fun := call.Fun.(type) {
+	case *ast.Ident: // dot import
+		name = fun
+	case *ast.SelectorExpr:
+		name = fun.Sel
+	default:
+		return false
+	}
+	fn, ok := ctx.Info.ObjectOf(name).(*types.Func)
+	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "strconv" {
+		return false
+	}
+
+	switch fn.Name() {
+	case "Itoa", "FormatBool":
+		return true
+	case "FormatInt", "FormatUint":
+		// A single argument means both come from one multi-value call.
+		if len(call.Args) != 2 {
+			return false
+		}
+		// Code that does not type-check can pass any constant here, and
+		// constant.Compare panics on values it cannot order.
+		base := ctx.Info.Types[call.Args[1]].Value
+		return base != nil && base.Kind() == constant.Int &&
+			constant.Compare(base, token.LEQ, constant.MakeInt64(16))
+	}
+	return false
+}
+
 // isSafeOperand reports whether a concatenated operand is free of injection
-// risk: it is constant, or it is a safe formatting call.
+// risk: it resolves to a constant, or it is safe text.
 func isSafeOperand(node ast.Node, ctx *gosec.Context) bool {
-	return gosec.TryResolve(node, ctx) || isSafeFormatting(node, ctx)
+	return gosec.TryResolve(node, ctx) || isSafeText(node, ctx)
+}
+
+// isSafeText reports whether node is a constant, a safe formatting or
+// conversion call, or a concatenation of these, optionally parenthesized. It
+// relies on the type checker alone: a variable is not safe text, so looking
+// inside parentheses or a concatenation cannot accept one that TryResolve
+// would have judged by its declaration only.
+func isSafeText(node ast.Node, ctx *gosec.Context) bool {
+	expr, ok := node.(ast.Expr)
+	if !ok || ctx.Info == nil {
+		return false
+	}
+	expr = ast.Unparen(expr)
+	if ctx.Info.Types[expr].Value != nil {
+		return true
+	}
+	if be, ok := expr.(*ast.BinaryExpr); ok {
+		return isSafeText(be.X, ctx) && isSafeText(be.Y, ctx)
+	}
+	return isSafeFormatting(expr, ctx) || isSafeConversion(expr, ctx)
 }
 
 type sqlStrConcat struct {
