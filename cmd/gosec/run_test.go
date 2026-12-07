@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/securego/gosec/v2/cmd/vflag"
@@ -46,7 +48,67 @@ func TestRun_FlagAfterPackageReturnsFailure(t *testing.T) {
 	}
 }
 
-func runInSubprocess(t *testing.T, scenario string) int {
+func TestRun_RecursiveFlagReportsPathsRelativeToWorkingDir(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/demo\n\ngo 1.22\n")
+	writeFile(t, filepath.Join(dir, "main.go"), `package main
+
+import "net"
+
+func main() {
+	l, _ := net.Listen("tcp", "0.0.0.0:8080")
+	_ = l
+}
+`)
+	out := filepath.Join(t.TempDir(), "report.sarif")
+
+	code := runInSubprocess(t, "recursive-sarif", "GOSEC_RUN_DIR="+dir, "GOSEC_RUN_OUT="+out)
+	if code != exitFailure {
+		t.Fatalf("unexpected exit code: got %d want %d", code, exitFailure)
+	}
+
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("failed to read report: %v", err)
+	}
+	var report struct {
+		Runs []struct {
+			Results []struct {
+				Locations []struct {
+					PhysicalLocation struct {
+						ArtifactLocation struct {
+							URI string `json:"uri"`
+						} `json:"artifactLocation"`
+					} `json:"physicalLocation"`
+				} `json:"locations"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatalf("failed to parse report: %v", err)
+	}
+	if len(report.Runs) != 1 || len(report.Runs[0].Results) == 0 {
+		t.Fatalf("expected results in the report, got %s", raw)
+	}
+	for _, result := range report.Runs[0].Results {
+		for _, location := range result.Locations {
+			if got := location.PhysicalLocation.ArtifactLocation.URI; got != "main.go" {
+				t.Fatalf("unexpected artifact URI: got %q want %q", got, "main.go")
+			}
+		}
+	}
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("failed to write %s: %v", path, err)
+	}
+}
+
+func runInSubprocess(t *testing.T, scenario string, env ...string) int {
 	t.Helper()
 
 	executable, err := os.Executable()
@@ -56,6 +118,7 @@ func runInSubprocess(t *testing.T, scenario string) int {
 
 	cmd := exec.Command(executable, "-test.run=^TestRunHelperProcess$")
 	cmd.Env = append(os.Environ(), "GOSEC_RUN_HELPER=1", "GOSEC_RUN_SCENARIO="+scenario)
+	cmd.Env = append(cmd.Env, env...)
 
 	err = cmd.Run()
 	if err == nil {
@@ -119,6 +182,13 @@ func TestRunHelperProcess(t *testing.T) {
 		os.Args = []string{"gosec", "/definitely/not/a/path"}
 	case "flag-after-package":
 		os.Args = []string{"gosec", ".", "-fmt=json"}
+	case "recursive-sarif":
+		if err := os.Chdir(os.Getenv("GOSEC_RUN_DIR")); err != nil {
+			os.Exit(2)
+		}
+		*flagRecursive = true
+		*flagFormat = "sarif"
+		*flagOutput = os.Getenv("GOSEC_RUN_OUT")
 	}
 
 	os.Exit(run())
