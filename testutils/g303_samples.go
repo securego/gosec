@@ -422,4 +422,74 @@ func main() {
 	write("/tmp/%s", "/tmp", name)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package samples
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+)
+
+func main() {
+	name := "demo2"
+	f, err := os.Create(filepath.Clean("/tmp/demo2"))
+	if err != nil {
+		fmt.Println("Error while writing!")
+	} else if err = f.Close(); err != nil {
+		fmt.Println("Error while closing!")
+	}
+	err = os.WriteFile(filepath.Clean(filepath.Join(os.TempDir(), name)), []byte("This is some data"), 0600)
+	if err != nil {
+		fmt.Println("Error while writing!")
+	}
+	dataPath := path.Clean("/var/tmp/" + name)
+	f, err = os.OpenFile(dataPath, os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		fmt.Println("Error while opening!")
+	} else if err = f.Close(); err != nil {
+		fmt.Println("Error while closing!")
+	}
+}
+`}, 3, gosec.NewConfig()},
+	{[]string{`
+package samples
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+func write(name string) {
+	err := os.WriteFile(filepath.Clean(name), []byte("This is some data"), 0600)
+	if err != nil {
+		fmt.Println("Error while writing!")
+	}
+}
+
+func main() {
+	f, err := os.Create(filepath.Clean("/tmp/../etc/demo2"))
+	if err != nil {
+		fmt.Println("Error while writing!")
+	} else if err = f.Close(); err != nil {
+		fmt.Println("Error while closing!")
+	}
+	err = os.WriteFile(filepath.Clean("/var/lib/demo2"), []byte("This is some data"), 0600)
+	if err != nil {
+		fmt.Println("Error while writing!")
+	}
+	dir, err := os.MkdirTemp("", "demo")
+	if err != nil {
+		fmt.Println("Error while creating the directory!")
+		return
+	}
+	err = os.WriteFile(filepath.Clean(filepath.Join(dir, "demo2")), []byte("This is some data"), 0600)
+	if err != nil {
+		fmt.Println("Error while writing!")
+	}
+	write("/tmp/demo2")
+}
+`}, 0, gosec.NewConfig()},
 }

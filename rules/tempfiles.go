@@ -49,7 +49,9 @@ func tempPathValue(n ast.Node, c *gosec.Context) (string, bool) {
 
 // joinedTempPath joins the leading constant elements of a path.Join or
 // filepath.Join call, so that filepath.Join("/", "tmp", name) resolves to
-// "/tmp". It returns false if the first element is not a constant.
+// "/tmp". A path.Clean or filepath.Clean call is resolved the same way, as
+// Join cleans its result. It returns false if the first element is not a
+// constant.
 func joinedTempPath(call *ast.CallExpr, c *gosec.Context) (string, bool) {
 	var elems []string
 	for _, arg := range call.Args {
@@ -193,8 +195,8 @@ func NewBadTempFile(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	rule.AddAll("os", "Create", "WriteFile")
 	rule.openFileCalls.Add("os", "OpenFile")
 	rule.argCalls.Add("os", "TempDir")
-	rule.nestedCalls.AddAll("path", "Join")
-	rule.nestedCalls.Add("path/filepath", "Join")
+	rule.nestedCalls.AddAll("path", "Join", "Clean")
+	rule.nestedCalls.AddAll("path/filepath", "Join", "Clean")
 	rule.formatCalls.Add("fmt", "Sprintf")
 	return rule, []ast.Node{(*ast.CallExpr)(nil)}
 }
