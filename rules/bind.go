@@ -27,12 +27,21 @@ import (
 // Looks for net.Listen("0.0.0.0"), net.Listen("[::]:8080") or net.Listen(":8080")
 type bindsToAllNetworkInterfaces struct {
 	callListRule
-	pattern *regexp.Regexp
+	methodCalls gosec.CallList
+	pattern     *regexp.Regexp
 }
 
 func (r *bindsToAllNetworkInterfaces) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
 	callExpr := r.calls.ContainsPkgCallExpr(n, c, false)
 	if callExpr == nil {
+		// (*net.ListenConfig).Listen and ListenPacket take the address as their third argument.
+		if callExpr = r.methodCalls.ContainsCallExpr(n, c); callExpr != nil && len(callExpr.Args) > 2 {
+			for _, value := range listenAddressValues(callExpr.Args[2], c) {
+				if gosec.RegexMatchWithCache(r.pattern, value) {
+					return c.NewIssue(n, r.ID(), r.What, r.Severity, r.Confidence), nil
+				}
+			}
+		}
 		return nil, nil
 	}
 	if len(callExpr.Args) > 1 {
@@ -77,8 +86,11 @@ func listenAddressValues(expr ast.Expr, c *gosec.Context) []string {
 func NewBindsToAllNetworkInterfaces(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	rule := &bindsToAllNetworkInterfaces{
 		callListRule: newCallListRule(id, "Binds to all network interfaces", issue.Medium, issue.High),
+		methodCalls:  gosec.NewCallList(),
 		pattern:      regexp.MustCompile(`^(0\.0\.0\.0|\[::\]|:).*$`),
 	}
 	rule.Add("net", "Listen").Add("net", "ListenPacket").Add("crypto/tls", "Listen")
+	rule.methodCalls.AddAll("*net.ListenConfig", "Listen", "ListenPacket")
+	rule.methodCalls.AddAll("net.ListenConfig", "Listen", "ListenPacket")
 	return rule, []ast.Node{(*ast.CallExpr)(nil)}
 }
