@@ -404,50 +404,7 @@ func eqOffset(s []int) {
 
 func runSliceBoundsTest(t *testing.T, src string) []*issue.Issue {
 	t.Helper()
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "p.go", src, 0)
-	if err != nil {
-		t.Fatalf("parser.ParseFile: %v", err)
-	}
-	conf := types.Config{Importer: importer.Default()}
-	info := &types.Info{
-		Types: make(map[ast.Expr]types.TypeAndValue),
-		Defs:  make(map[*ast.Ident]types.Object),
-		Uses:  make(map[*ast.Ident]types.Object),
-	}
-	pkg, err := conf.Check("p", fset, []*ast.File{f}, info)
-	if err != nil {
-		t.Fatalf("types.Check: %v", err)
-	}
-	prog := ssa.NewProgram(fset, ssa.SanityCheckFunctions)
-	ssapkg := prog.CreatePackage(pkg, []*ast.File{f}, info, true)
-	ssapkg.Build()
-
-	var srcFuncs []*ssa.Function
-	for _, member := range ssapkg.Members {
-		if fn, ok := member.(*ssa.Function); ok {
-			srcFuncs = append(srcFuncs, fn)
-			srcFuncs = append(srcFuncs, fn.AnonFuncs...)
-		}
-	}
-
-	pass := &analysis.Pass{
-		Analyzer:  newSliceBoundsAnalyzer("G602", "slice bounds check"),
-		Fset:      fset,
-		Files:     []*ast.File{f},
-		Pkg:       pkg,
-		TypesInfo: info,
-		ResultOf: map[*analysis.Analyzer]any{
-			buildssa.Analyzer: &ssautil.SSAAnalyzerResult{
-				SSA: &buildssa.SSA{
-					Pkg:      ssapkg,
-					SrcFuncs: srcFuncs,
-				},
-			},
-		},
-		Report: func(d analysis.Diagnostic) {},
-	}
-
+	pass := buildSliceBoundsPass(t, src)
 	res, err := runSliceBounds(pass)
 	if err != nil {
 		t.Fatalf("runSliceBounds: %v", err)
@@ -594,5 +551,125 @@ func f() {
 				t.Fatalf("expected %d issues, got %d", tt.wantIssues, len(issues))
 			}
 		})
+	}
+}
+
+// buildSliceBoundsPass type-checks src, builds its SSA and returns a G602 analysis pass for it.
+func buildSliceBoundsPass(t *testing.T, src string) *analysis.Pass {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "p.go", src, 0)
+	if err != nil {
+		t.Fatalf("parser.ParseFile: %v", err)
+	}
+	conf := types.Config{Importer: importer.Default()}
+	info := &types.Info{
+		Types: make(map[ast.Expr]types.TypeAndValue),
+		Defs:  make(map[*ast.Ident]types.Object),
+		Uses:  make(map[*ast.Ident]types.Object),
+	}
+	pkg, err := conf.Check("p", fset, []*ast.File{f}, info)
+	if err != nil {
+		t.Fatalf("types.Check: %v", err)
+	}
+	prog := ssa.NewProgram(fset, ssa.SanityCheckFunctions)
+	ssapkg := prog.CreatePackage(pkg, []*ast.File{f}, info, true)
+	ssapkg.Build()
+
+	var srcFuncs []*ssa.Function
+	for _, member := range ssapkg.Members {
+		if fn, ok := member.(*ssa.Function); ok {
+			srcFuncs = append(srcFuncs, fn)
+			srcFuncs = append(srcFuncs, fn.AnonFuncs...)
+		}
+	}
+
+	pass := &analysis.Pass{
+		Analyzer:  newSliceBoundsAnalyzer("G602", "slice bounds check"),
+		Fset:      fset,
+		Files:     []*ast.File{f},
+		Pkg:       pkg,
+		TypesInfo: info,
+		ResultOf: map[*analysis.Analyzer]any{
+			buildssa.Analyzer: &ssautil.SSAAnalyzerResult{
+				SSA: &buildssa.SSA{
+					Pkg:      ssapkg,
+					SrcFuncs: srcFuncs,
+				},
+			},
+		},
+		Report: func(d analysis.Diagnostic) {},
+	}
+
+	return pass
+}
+
+// TestTrackSliceBoundsRecursiveCallsIssue1855 checks that cached violations are
+// not copied once per path when a recursive function passes a sub-slice to
+// itself from several call sites, which made the list grow exponentially.
+func TestTrackSliceBoundsRecursiveCallsIssue1855(t *testing.T) {
+	src := `package p
+
+func rec(parts []string, n int) int {
+	if len(parts) == 0 {
+		return 0
+	}
+	if len(parts) > 2 && parts[2] == "x" {
+		return 1
+	}
+	switch n {
+	case 1:
+		return rec(parts[1:], n+1)
+	case 2:
+		return rec(parts[1:], n+2)
+	case 3:
+		return rec(parts[1:], n+3)
+	case 4:
+		return rec(parts[1:], n+4)
+	case 5:
+		return rec(parts[1:], n+5)
+	}
+	return 0
+}
+
+func Use() int { return rec([]string{"a"}, 1) }
+`
+	pass := buildSliceBoundsPass(t, src)
+	ssaResult := pass.ResultOf[buildssa.Analyzer].(*ssautil.SSAAnalyzerResult)
+
+	tracked := 0
+	for _, fn := range ssaResult.SSA.SrcFuncs {
+		for _, block := range fn.Blocks {
+			for _, instr := range block.Instrs {
+				alloc, ok := instr.(*ssa.Alloc)
+				if !ok {
+					continue
+				}
+				sliceCap, ok := extractArrayLen(alloc.Type())
+				if !ok || alloc.Referrers() == nil {
+					continue
+				}
+				for _, ref := range *alloc.Referrers() {
+					slice, ok := ref.(*ssa.Slice)
+					if !ok {
+						continue
+					}
+					tracked++
+					state := newSliceBoundsState(pass)
+					var violations []ssa.Instruction
+					state.trackSliceBounds(0, sliceCap, slice, &violations, make(map[ssa.If]*ssa.BinOp))
+					seen := make(map[ssa.Instruction]struct{}, len(violations))
+					for _, v := range violations {
+						seen[v] = struct{}{}
+					}
+					if len(violations) != len(seen) {
+						t.Fatalf("expected %d distinct violations without duplicates, got %d entries", len(seen), len(violations))
+					}
+				}
+			}
+		}
+	}
+	if tracked == 0 {
+		t.Fatal("expected at least one slice of a fixed-size array to track")
 	}
 }
