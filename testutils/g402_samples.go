@@ -614,4 +614,28 @@ func main() {
 	}
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// tls.Config literals with an elided type inside slice and map literals
+package main
+
+import "crypto/tls"
+
+func main() {
+	clients := []*tls.Config{{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}}
+	servers := map[string]tls.Config{"legacy": {MinVersion: tls.VersionTLS10}}
+	_, _ = clients, servers
+}
+`}, 2, gosec.NewConfig()},
+	{[]string{`
+// tls.Config literals with an elided type and safe settings (no issue)
+package main
+
+import "crypto/tls"
+
+func main() {
+	clients := []*tls.Config{{MinVersion: tls.VersionTLS13}}
+	servers := map[string]tls.Config{"default": {MinVersion: tls.VersionTLS12}}
+	_, _ = clients, servers
+}
+`}, 0, gosec.NewConfig()},
 }
