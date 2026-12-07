@@ -453,6 +453,11 @@ func (s *sqlStrFormat) checkQuery(call *ast.CallExpr, ctx *gosec.Context) (*issu
 		return nil, err
 	}
 
+	// Direct formatting call (e.g., db.Query(fmt.Sprintf("SELECT ...", tainted)))
+	if fmtCall, ok := ast.Unparen(query).(*ast.CallExpr); ok {
+		return s.checkFormatting(fmtCall, ctx), nil
+	}
+
 	// Must be a variable identifier (short-declared with :=)
 	ident, ok := query.(*ast.Ident)
 	if !ok {
