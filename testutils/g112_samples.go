@@ -462,4 +462,35 @@ func main() {
 	}
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import "net/http"
+
+func main() {
+	servers := []*http.Server{{Addr: ":1234"}}
+	byName := map[string]http.Server{"admin": {Addr: ":5678"}}
+	_ = byName
+	for _, srv := range servers {
+		go func() { _ = srv.ListenAndServe() }()
+	}
+}
+`}, 2, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"time"
+)
+
+func main() {
+	servers := []*http.Server{{Addr: ":1234", ReadHeaderTimeout: 3 * time.Second}}
+	byName := map[string]http.Server{"admin": {Addr: ":5678", ReadTimeout: 3 * time.Second}}
+	_ = byName
+	for _, srv := range servers {
+		go func() { _ = srv.ListenAndServe() }()
+	}
+}
+`}, 0, gosec.NewConfig()},
 }
