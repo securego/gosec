@@ -570,4 +570,53 @@ func main() {
 	defer rows.Close()
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// strconv.Itoa formatted with %s - safe
+package main
+
+import (
+	"database/sql"
+	"os"
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	id := len(os.Args)
+	q := fmt.Sprintf("SELECT * FROM users WHERE id = %s", strconv.Itoa(id))
+	rows, err := db.Query(q)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// strconv.Itoa mixed with a user string - still flagged
+package main
+
+import (
+	"database/sql"
+	"os"
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	q := fmt.Sprintf("SELECT * FROM users WHERE id = %s AND name = '%s'", strconv.Itoa(len(os.Args)), os.Args[1])
+	rows, err := db.Query(q)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
 }
