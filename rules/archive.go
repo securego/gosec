@@ -16,8 +16,8 @@ type archive struct {
 }
 
 // getArchiveBaseType returns the underlying type (*archive/zip.File or *archive/tar.Header)
-// if the expression is a direct .Name selector on such a type or a short-declared variable
-// assigned from such a selector (e.g., name := file.Name).
+// if the expression is a direct .Name selector on such a type or a variable declared
+// from such a selector (e.g., name := file.Name or var name = file.Name).
 func getArchiveBaseType(expr ast.Expr, ctx *gosec.Context, file *ast.File) types.Type {
 	switch e := expr.(type) {
 	case *ast.SelectorExpr:
@@ -27,17 +27,31 @@ func getArchiveBaseType(expr ast.Expr, ctx *gosec.Context, file *ast.File) types
 		if v, ok := obj.(*types.Var); ok && file != nil {
 			var baseType types.Type
 			ast.Inspect(file, func(n ast.Node) bool {
-				if assign, ok := n.(*ast.AssignStmt); ok && assign.Tok == token.DEFINE {
-					for i, lhs := range assign.Lhs {
-						if id, ok := lhs.(*ast.Ident); ok &&
-							id.Pos() == v.Pos() && ctx.Info.ObjectOf(id) == v {
-							if i < len(assign.Rhs) {
-								if sel, ok := assign.Rhs[i].(*ast.SelectorExpr); ok {
-									baseType = ctx.Info.TypeOf(sel.X)
-								}
+				var names []*ast.Ident
+				var values []ast.Expr
+				switch d := n.(type) {
+				case *ast.AssignStmt:
+					if d.Tok != token.DEFINE {
+						return true
+					}
+					for _, lhs := range d.Lhs {
+						id, _ := lhs.(*ast.Ident)
+						names = append(names, id)
+					}
+					values = d.Rhs
+				case *ast.ValueSpec:
+					names, values = d.Names, d.Values
+				default:
+					return true
+				}
+				for i, id := range names {
+					if id != nil && id.Pos() == v.Pos() && ctx.Info.ObjectOf(id) == v {
+						if i < len(values) {
+							if sel, ok := values[i].(*ast.SelectorExpr); ok {
+								baseType = ctx.Info.TypeOf(sel.X)
 							}
-							return false // Stop once defining assignment found
 						}
+						return false // Stop once defining declaration found
 					}
 				}
 				return true
