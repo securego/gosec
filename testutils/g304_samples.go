@@ -344,4 +344,76 @@ func main() {
 	open(fn, os.O_RDONLY)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	var p = filepath.Clean(os.Args[1])
+	f, err := os.Open(p)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	var p, err = filepath.EvalSymlinks(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	var name = filepath.Clean(os.Args[1])
+	var p = filepath.Join("/tmp", name)
+	f, err := os.Open(p)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	var p = filepath.Join("/tmp", os.Args[1])
+	f, err := os.Open(p)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+}
+`}, 1, gosec.NewConfig()},
 }

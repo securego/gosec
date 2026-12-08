@@ -141,8 +141,16 @@ func (r *readfile) isSafeJoin(call *ast.CallExpr, c *gosec.Context) bool {
 }
 
 func (r *readfile) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
-	// Track assignments from Clean() or Join()
-	if assign, ok := n.(*ast.AssignStmt); ok {
+	// Track assignments and var declarations from Clean() or Join()
+	switch node := n.(type) {
+	case *ast.AssignStmt:
+		r.trackCleanAssign(node, c)
+		r.trackJoinAssignStmt(node, c)
+	case *ast.ValueSpec:
+		assign := &ast.AssignStmt{Rhs: node.Values}
+		for _, name := range node.Names {
+			assign.Lhs = append(assign.Lhs, name)
+		}
 		r.trackCleanAssign(assign, c)
 		r.trackJoinAssignStmt(assign, c)
 	}
@@ -242,5 +250,5 @@ func NewReadFile(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	rule.clean.Add("path/filepath", "EvalSymlinks")
 	rule.Add("io/ioutil", "ReadFile")
 	rule.AddAll("os", "ReadFile", "Open", "OpenFile", "Create")
-	return rule, []ast.Node{(*ast.CallExpr)(nil), (*ast.AssignStmt)(nil)}
+	return rule, []ast.Node{(*ast.CallExpr)(nil), (*ast.AssignStmt)(nil), (*ast.ValueSpec)(nil)}
 }
