@@ -458,7 +458,7 @@ func (s *sqlStrFormat) checkQuery(call *ast.CallExpr, ctx *gosec.Context) (*issu
 		return s.checkFormatting(fmtCall, ctx), nil
 	}
 
-	// Must be a variable identifier (short-declared with :=)
+	// Must be a variable identifier (declared with := or var)
 	ident, ok := query.(*ast.Ident)
 	if !ok {
 		return nil, nil
@@ -469,36 +469,83 @@ func (s *sqlStrFormat) checkQuery(call *ast.CallExpr, ctx *gosec.Context) (*issu
 		return nil, nil
 	}
 
-	// Short variable declarations are always local → use the file containing the call
-	callFile := gosec.ContainingFile(call, ctx)
-	if callFile == nil {
+	// Determine search scope (package-level or local)
+	isPkgLevel := ctx.Pkg != nil && v.Parent() == ctx.Pkg.Scope()
+
+	var filesToSearch []*ast.File
+	if isPkgLevel {
+		filesToSearch = ctx.PkgFiles
+	} else {
+		callFile := gosec.ContainingFile(call, ctx)
+		if callFile == nil {
+			return nil, nil
+		}
+		filesToSearch = []*ast.File{callFile}
+	}
+
+	// Determine the file containing the variable's defining position
+	var declFile *ast.File
+	if ctx.FileSet != nil {
+		if posFile := ctx.FileSet.File(v.Pos()); posFile != nil {
+			targetName := posFile.Name()
+			for _, f := range filesToSearch {
+				if fileInfo := ctx.FileSet.File(f.Pos()); fileInfo != nil && fileInfo.Name() == targetName {
+					declFile = f
+					break
+				}
+			}
+		}
+	}
+	if declFile == nil {
 		return nil, nil
 	}
 
-	// Find the defining short declaration (query := fmt.Sprintf(...))
+	// Find the defining declaration (query := fmt.Sprintf(...) or var query = fmt.Sprintf(...))
 	var foundIssue *issue.Issue
-	ast.Inspect(callFile, func(n ast.Node) bool {
-		assign, ok := n.(*ast.AssignStmt)
-		if !ok || assign.Tok != token.DEFINE {
-			return true
-		}
-
-		// Find the LHS identifier that defines this variable
-		for _, lhs := range assign.Lhs {
-			if defIdent, ok := lhs.(*ast.Ident); ok &&
-				defIdent.Pos() == v.Pos() && ctx.Info.ObjectOf(defIdent) == v {
-
-				// Check every initializer expression on the RHS
-				for _, expr := range assign.Rhs {
-					if expr == nil {
-						continue
+	ast.Inspect(declFile, func(n ast.Node) bool {
+		switch d := n.(type) {
+		case *ast.ValueSpec:
+			for i, name := range d.Names {
+				if name.Pos() == v.Pos() && ctx.Info.ObjectOf(name) == v {
+					values := d.Values
+					if len(d.Values) == len(d.Names) {
+						values = d.Values[i : i+1]
 					}
-					if iss := s.checkFormatting(expr, ctx); iss != nil {
-						foundIssue = iss
-						return false // Stop entire inspection
+					for _, expr := range values {
+						if expr == nil {
+							continue
+						}
+						if iss := s.checkFormatting(expr, ctx); iss != nil {
+							foundIssue = iss
+							return false // Stop entire inspection
+						}
 					}
+					return false // Declaration found and processed
 				}
-				return false // Declaration found and processed
+			}
+		case *ast.AssignStmt:
+			if d.Tok != token.DEFINE {
+				return true
+			}
+			// Find the LHS identifier that defines this variable
+			for i, lhs := range d.Lhs {
+				if defIdent, ok := lhs.(*ast.Ident); ok &&
+					defIdent.Pos() == v.Pos() && ctx.Info.ObjectOf(defIdent) == v {
+					values := d.Rhs
+					if len(d.Rhs) == len(d.Lhs) {
+						values = d.Rhs[i : i+1]
+					}
+					for _, expr := range values {
+						if expr == nil {
+							continue
+						}
+						if iss := s.checkFormatting(expr, ctx); iss != nil {
+							foundIssue = iss
+							return false // Stop entire inspection
+						}
+					}
+					return false // Declaration found and processed
+				}
 			}
 		}
 		return true
