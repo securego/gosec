@@ -292,8 +292,13 @@ func (t *insecureConfigTLS) resetVersion() {
 }
 
 func (t *insecureConfigTLS) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
-	if complit, ok := n.(*ast.CompositeLit); ok && complit.Type != nil {
-		actualType := c.Info.TypeOf(complit.Type)
+	if complit, ok := n.(*ast.CompositeLit); ok {
+		// Use the type of the literal itself rather than complit.Type, which is
+		// nil when the type is elided as in []*tls.Config{{MinVersion: v}}.
+		actualType := c.Info.TypeOf(complit)
+		if ptr, ok := actualType.(*types.Pointer); ok {
+			actualType = ptr.Elem()
+		}
 		if actualType != nil && actualType.String() == t.requiredType {
 			defer t.resetVersion()
 			for _, elt := range complit.Elts {
