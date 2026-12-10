@@ -804,4 +804,60 @@ func main() {
 	defer rows.Close()
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// SQL call in a return statement
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+func find(db *sql.DB) (*sql.Rows, error) {
+	return db.Query(fmt.Sprintf("SELECT * FROM foo WHERE name = '%s'", os.Args[1]))
+}
+
+func main() {}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// SQL call in a var declaration
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	var rows, qerr = db.Query(fmt.Sprintf("SELECT * FROM foo WHERE name = '%s'", os.Args[1]))
+	if qerr != nil {
+		panic(qerr)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// SQL call in a defer statement
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	defer db.Exec(fmt.Sprintf("SELECT * FROM foo WHERE name = '%s'", os.Args[1]))
+}
+`}, 1, gosec.NewConfig()},
 }
