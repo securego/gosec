@@ -486,6 +486,65 @@ func main() {
 	_ = []string{"f62e5bcda4fae4f82370da0c6f20697b8f8447ef"} // unkeyed – no trigger
 }
 `}, 0, gosec.NewConfig()},
+		{[]string{`
+package main
+
+type Config struct {
+	Password string
+}
+
+func main() {
+	var cfg Config
+	cfg.Password = "f62e5bcda4fae4f82370da0c6f20697b8f8447ef"
+	_ = cfg
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+func main() {
+	m := map[string]string{}
+	m["password"] = "f62e5bcda4fae4f82370da0c6f20697b8f8447ef"
+	_ = m
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+type Config struct {
+	Password string
+}
+
+func main() {
+	var cfg Config
+	cfg.Password = "secret" // low entropy
+	_ = cfg
+}
+`}, 0, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "os"
+
+type Config struct {
+	Password string
+}
+
+func main() {
+	var cfg Config
+	cfg.Password = os.Getenv("PASSWORD")
+	_ = cfg
+}
+`}, 0, gosec.NewConfig()},
+		{[]string{`
+package main
+
+func main() {
+	m := map[string]string{}
+	m["checksum"] = "f62e5bcda4fae4f82370da0c6f20697b8f8447ef"
+	_ = m
+}
+`}, 0, gosec.NewConfig()},
 	}
 
 	// SampleCodeG101Values code snippets for hardcoded credentials
@@ -815,6 +874,28 @@ func main() {
 	fmt.Println(placeholder)
 }
 `}, 0, gosec.NewConfig()},
+		{[]string{`
+package main
+
+type Client struct {
+	Auth string
+}
+
+func main() {
+	var c Client
+	c.Auth = "` + fakeGitHubOAuth + `"
+	_ = c
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+func main() {
+	headers := map[string]string{}
+	headers["Authorization"] = "` + fakeNpmToken + `"
+	_ = headers
+}
+`}, 1, gosec.NewConfig()},
 	}
 )
 
