@@ -173,4 +173,74 @@ func extractFile(f *tar.Header, tr *tar.Reader, destPath string) error {
     return os.Chmod(filePath, f.FileInfo().Mode())
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+package unzip
+
+import (
+	"archive/zip"
+	"path/filepath"
+)
+
+func extractPaths(reader *zip.Reader, target string) []string {
+	var paths []string
+	for _, file := range reader.File {
+		var name = file.Name
+		paths = append(paths, filepath.Join(target, name))
+	}
+	return paths
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package unzip
+
+import (
+	"archive/zip"
+	"path/filepath"
+)
+
+func extractPaths(reader *zip.Reader, target string) []string {
+	var paths []string
+	for _, file := range reader.File {
+		var name string = file.Name
+		paths = append(paths, filepath.Join(target, name))
+	}
+	return paths
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package unzip
+
+import (
+	"archive/zip"
+	"path/filepath"
+)
+
+func extractPaths(reader *zip.Reader, target string) []string {
+	var paths []string
+	for _, file := range reader.File {
+		var prefix, name = "out", file.Name
+		_ = prefix
+		paths = append(paths, filepath.Join(target, name))
+	}
+	return paths
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package unzip
+
+import (
+	"archive/zip"
+	"path/filepath"
+)
+
+func extractPaths(reader *zip.Reader, target string) []string {
+	var paths []string
+	for _, file := range reader.File {
+		var name, comment = "fixed", file.Comment
+		_ = comment
+		paths = append(paths, filepath.Join(target, name))
+	}
+	return paths
+}
+`}, 0, gosec.NewConfig()},
 }
