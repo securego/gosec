@@ -638,4 +638,69 @@ func main() {
 	_, _ = clients, servers
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// Insecure cipher suites held in a local variable
+package main
+
+import "crypto/tls"
+
+func main() {
+	suites := []uint16{tls.TLS_RSA_WITH_RC4_128_SHA}
+	_ = &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: suites}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Insecure cipher suites held in a package-level variable
+package main
+
+import "crypto/tls"
+
+var legacySuites = []uint16{
+	tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+	tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA,
+}
+
+func main() {
+	_ = &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: legacySuites}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Insecure cipher suite appended to the field of an existing tls.Config
+package main
+
+import "crypto/tls"
+
+func main() {
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	cfg.CipherSuites = append(cfg.CipherSuites, tls.TLS_RSA_WITH_RC4_128_SHA)
+	_ = cfg
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Insecure cipher suites appended inside the tls.Config literal
+package main
+
+import "crypto/tls"
+
+func main() {
+	extra := []uint16{tls.TLS_ECDHE_RSA_WITH_RC4_128_SHA}
+	_ = &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		CipherSuites: append([]uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}, extra...),
+	}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Good cipher suites through a variable and an append (no issue)
+package main
+
+import "crypto/tls"
+
+func main() {
+	suites := []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: suites}
+	cfg.CipherSuites = append(cfg.CipherSuites, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+	_ = cfg
+}
+`}, 0, gosec.NewConfig()},
 }
