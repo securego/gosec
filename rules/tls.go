@@ -40,19 +40,75 @@ type insecureConfigTLS struct {
 	maxVersionSet    bool
 }
 
+// maxCipherSuitesDepth bounds how many variables and append calls are
+// followed to find the cipher suites of a tls.Config.
+const maxCipherSuitesDepth = 8
+
 func (t *insecureConfigTLS) processTLSCipherSuites(n ast.Node, c *gosec.Context) *issue.Issue {
-	if ciphers, ok := n.(*ast.CompositeLit); ok {
-		for _, elt := range ciphers.Elts {
-			if ident, ok := elt.(*ast.SelectorExpr); ok {
-				cipherName := ident.Sel.Name
-				if !slices.Contains(t.goodCiphers, cipherName) {
-					msg := fmt.Sprintf("TLS Bad Cipher Suite: %s", cipherName)
-					return c.NewIssue(ident, t.ID(), msg, issue.High, issue.High)
-				}
+	return t.checkCipherSuites(n, c, 0)
+}
+
+// checkCipherSuites reports the first cipher suite outside the good list in a
+// slice literal, a variable holding one, or an append call building one.
+func (t *insecureConfigTLS) checkCipherSuites(n ast.Node, c *gosec.Context, depth int) *issue.Issue {
+	if depth > maxCipherSuitesDepth {
+		return nil
+	}
+	switch e := n.(type) {
+	case *ast.CompositeLit:
+		for _, elt := range e.Elts {
+			if issue := t.checkCipherSuite(elt, c); issue != nil {
+				return issue
+			}
+		}
+	case *ast.ParenExpr:
+		return t.checkCipherSuites(e.X, c, depth+1)
+	case *ast.Ident:
+		if obj := c.Info.ObjectOf(e); obj != nil {
+			if init := t.findDefinition(obj, c); init != nil {
+				return t.checkCipherSuites(init, c, depth+1)
+			}
+		}
+	case *ast.CallExpr:
+		if !isBuiltinAppend(e, c) || len(e.Args) == 0 {
+			return nil
+		}
+		if issue := t.checkCipherSuites(e.Args[0], c, depth+1); issue != nil {
+			return issue
+		}
+		if e.Ellipsis.IsValid() {
+			if len(e.Args) == 2 {
+				return t.checkCipherSuites(e.Args[1], c, depth+1)
+			}
+			return nil
+		}
+		for _, arg := range e.Args[1:] {
+			if issue := t.checkCipherSuite(arg, c); issue != nil {
+				return issue
 			}
 		}
 	}
 	return nil
+}
+
+func (t *insecureConfigTLS) checkCipherSuite(elt ast.Expr, c *gosec.Context) *issue.Issue {
+	if ident, ok := elt.(*ast.SelectorExpr); ok {
+		cipherName := ident.Sel.Name
+		if !slices.Contains(t.goodCiphers, cipherName) {
+			msg := fmt.Sprintf("TLS Bad Cipher Suite: %s", cipherName)
+			return c.NewIssue(ident, t.ID(), msg, issue.High, issue.High)
+		}
+	}
+	return nil
+}
+
+func isBuiltinAppend(call *ast.CallExpr, c *gosec.Context) bool {
+	ident, ok := call.Fun.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	builtin, ok := c.Info.Uses[ident].(*types.Builtin)
+	return ok && builtin.Name() == "append"
 }
 
 // postQuantumCurves are the hybrid ML-KEM key exchanges in crypto/tls. Since
