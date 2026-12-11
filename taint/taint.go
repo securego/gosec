@@ -95,6 +95,10 @@ type Sink struct {
 	// The sink only fires when every guarded argument's type implements (or equals)
 	// the named interface/type. When empty, no type constraint is applied.
 	ArgTypeGuards map[int]string
+
+	// IsArgSafe optionally proves that a checked argument is safe for this sink,
+	// even when it contains tainted data. A nil predicate preserves taint checking.
+	IsArgSafe func(ssa.Value) bool
 }
 
 // resolveOriginalType traces back through SSA interface-conversion instructions
@@ -382,6 +386,9 @@ func (a *Analyzer) analyzeFunctionSinks(fn *ssa.Function) []Result {
 
 			// Check if any of the specified arguments are tainted
 			for _, arg := range argsToCheck {
+				if sink.IsArgSafe != nil && sink.IsArgSafe(arg) {
+					continue
+				}
 				if a.isTainted(arg, fn, make(map[ssa.Value]bool), 0) {
 					results = append(results, Result{
 						Sink:    sink,
