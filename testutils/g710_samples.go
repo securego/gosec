@@ -18,7 +18,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 }
 `}, 1, gosec.NewConfig()},
 
-	// Positive: form value concatenated into a redirect target.
+	// Negative: form value follows a fixed local path and query prefix.
 	{[]string{`
 package main
 
@@ -30,7 +30,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	dest := r.FormValue("redirect")
 	http.Redirect(w, r, "/proxy?to="+dest, http.StatusSeeOther)
 }
-`}, 1, gosec.NewConfig()},
+`}, 0, gosec.NewConfig()},
 
 	// Negative: redirect to a constant URL — never tainted.
 	{[]string{`
