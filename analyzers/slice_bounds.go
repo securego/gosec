@@ -314,7 +314,10 @@ func runSliceBounds(pass *analysis.Pass) (result any, err error) {
 			// Inequality guards need slice identity and index-value checks. Walk
 			// every issue in the CFG region dominated by this successor so an
 			// outer len() guard also applies after nested branch joins.
-			if bound == upperUnbounded || bound == unbounded {
+			// Equality guards (bounded) go through the same path: the successor
+			// where len(s) == 0 is false proves a minimum length of 1, which
+			// minimumLenForBranch already derives from the inverted comparison.
+			if bound == upperUnbounded || bound == unbounded || bound == bounded {
 				guardedSlice := lenConditionSlice(binop)
 				minLen, hasMinLen := minimumLenForBranch(binop, i)
 				if guardedSlice != nil && hasMinLen {
