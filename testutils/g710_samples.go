@@ -65,4 +65,42 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/users/%d", id), http.StatusFound)
 }
 `}, 0, gosec.NewConfig()},
+
+	// Negative: the escaping happens in a helper. The sanitizer inside the
+	// helper must break the taint chain the same way it does inline.
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"net/url"
+)
+
+func taskPath(id string) string {
+	return "/tasks/" + url.PathEscape(id)
+}
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, taskPath(r.PathValue("id")), http.StatusSeeOther)
+}
+`}, 0, gosec.NewConfig()},
+
+	// Positive: the helper escapes one use of the parameter but also returns
+	// it unescaped, so the redirect target is still attacker-controlled.
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"net/url"
+)
+
+func target(next string) string {
+	return next + "?from=" + url.QueryEscape(next)
+}
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, target(r.FormValue("next")), http.StatusFound)
+}
+`}, 1, gosec.NewConfig()},
 }
