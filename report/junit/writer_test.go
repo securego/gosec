@@ -193,6 +193,30 @@ var _ = Describe("JUnit Writer", func() {
 			Expect(tc.Failure).ShouldNot(ContainSubstring("&#34;"))
 		})
 
+		It("distinguishes repeated findings in one file without renaming unique cases", func() {
+			data := &gosec.ReportInfo{Issues: []*issue.Issue{
+				{File: "x.go", Line: "10", Col: "2", RuleID: "G101", What: "First check"},
+				{File: "y.go", Line: "12", Col: "1", RuleID: "G101", What: "First check"},
+				{File: "x.go", Line: "10", Col: "9", RuleID: "G101", What: "First check"},
+				{File: "x.go", Line: "20", Col: "2", RuleID: "G101", What: "First check"},
+				{File: "x.go", Line: "30", Col: "1", RuleID: "G102", What: "Second check"},
+			}}
+
+			var buf bytes.Buffer
+			Expect(junit.WriteReport(&buf, data)).To(Succeed())
+			var report junit.Report
+			Expect(xml.Unmarshal(buf.Bytes(), &report)).To(Succeed())
+
+			Expect(report.Testsuites).To(HaveLen(2))
+			Expect(report.Testsuites[0].Testcases).To(HaveExactElements(
+				HaveField("Name", "x.go:10:2"),
+				HaveField("Name", "y.go"),
+				HaveField("Name", "x.go:10:9"),
+				HaveField("Name", "x.go:20:2"),
+			))
+			Expect(report.Testsuites[1].Testcases).To(HaveExactElements(HaveField("Name", "x.go")))
+		})
+
 		It("should handle multiple issues from different files", func() {
 			data := &gosec.ReportInfo{
 				Errors: map[string][]gosec.Error{},
