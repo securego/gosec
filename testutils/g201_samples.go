@@ -860,4 +860,98 @@ func main() {
 	defer db.Exec(fmt.Sprintf("SELECT * FROM foo WHERE name = '%s'", os.Args[1]))
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+// Format string built from concatenated constants - risky
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+const (
+	selectUsers = "SELECT * FROM users"
+	whereName   = " WHERE name = '%s'"
+	userByName  = selectUsers + whereName
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	rows, err := db.Query(fmt.Sprintf(userByName, os.Args[1]))
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+	q := fmt.Sprintf(userByName, os.Args[1])
+	rows, err = db.Query(q)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 2, gosec.NewConfig()},
+	{[]string{`
+// Format string constant declared in another file - risky
+package main
+
+const userByName = "SELECT * FROM users WHERE name = '%s'"
+`, `
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	rows, err := db.Query(fmt.Sprintf(userByName, os.Args[1]))
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Format string built from concatenated constants with constant args - safe
+package main
+
+import (
+	"database/sql"
+	"fmt"
+)
+
+const (
+	selectUsers = "SELECT * FROM users"
+	whereName   = " WHERE name = '%s'"
+	userByName  = selectUsers + whereName
+	admin       = "admin"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	rows, err := db.Query(fmt.Sprintf(selectUsers+whereName, admin))
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+	q := fmt.Sprintf(userByName, admin)
+	rows, err = db.Query(q)
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 0, gosec.NewConfig()},
 }
