@@ -247,4 +247,32 @@ func main() {
 	setMode(true)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if err := os.Chmod("/tmp/thing.sock", 0o600|os.ModeSticky); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if err := os.Chmod("/tmp/thing.sock", 0o660|os.ModeSticky); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
 }
