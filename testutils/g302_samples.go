@@ -275,4 +275,32 @@ func main() {
 	}
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if err := os.Chmod("/tmp/thing", 0o600|os.ModeSetuid); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if err := os.Chmod("/tmp/thing", 0o600|os.ModeSetgid); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
 }

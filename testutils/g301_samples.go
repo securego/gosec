@@ -137,4 +137,32 @@ func main() {
 	}
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if err := os.MkdirAll("/tmp/mydir", 0o700|os.ModeSticky); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if err := os.MkdirAll("/tmp/mydir", 0o777|os.ModeSticky); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
 }
