@@ -3,6 +3,72 @@ package testutils
 import "github.com/securego/gosec/v2"
 
 var SampleCodeG115 = []CodeSample{
+	// Same-width signed/unsigned conversions that only reinterpret the
+	// bit pattern for encoding/binary endian methods are lossless:
+	// the package has no signed variants.
+	{[]string{`
+package main
+
+import "encoding/binary"
+
+func encode(buf []byte, i16 int16, i32 int32, i64 int64) []byte {
+	buf = binary.BigEndian.AppendUint16(buf, uint16(i16))
+	buf = binary.LittleEndian.AppendUint32(buf, uint32(i32))
+	buf = binary.NativeEndian.AppendUint64(buf, uint64(i64))
+	binary.BigEndian.PutUint16(buf, uint16(i16))
+	binary.LittleEndian.PutUint32(buf, uint32(i32))
+	binary.NativeEndian.PutUint64(buf, uint64(i64))
+	return buf
+}
+
+func decode(buf []byte) (int16, int32, int64) {
+	return int16(binary.BigEndian.Uint16(buf)),
+		int32(binary.LittleEndian.Uint32(buf)),
+		int64(binary.NativeEndian.Uint64(buf))
+}
+
+func viaInterfaces(buf []byte, i32 int32) int32 {
+	var bo binary.ByteOrder = binary.BigEndian
+	var ao binary.AppendByteOrder = binary.LittleEndian
+	bo.PutUint32(buf, uint32(i32))
+	_ = ao.AppendUint32(buf, uint32(i32))
+	return int32(bo.Uint32(buf))
+}
+	`}, 0, gosec.NewConfig()},
+	// Negative: mismatched widths, non-encoding/binary methods, and
+	// converted values used outside the endian call can still overflow.
+	{[]string{`
+package main
+
+import "encoding/binary"
+
+type fakeEndian struct{}
+
+func (fakeEndian) AppendUint32(buf []byte, v uint32) []byte { return buf }
+func (fakeEndian) Uint32(buf []byte) uint32                 { return 0 }
+
+func mismatched(buf []byte, i32 int32, i64 int64) []byte {
+	buf = binary.BigEndian.AppendUint32(buf, uint32(i64))
+	buf = binary.BigEndian.AppendUint16(buf, uint16(i32))
+	_ = int16(binary.BigEndian.Uint32(buf))
+	_ = int32(binary.BigEndian.Uint64(buf))
+	return buf
+}
+
+func notBinary(buf []byte, i32 int32) []byte {
+	var f fakeEndian
+	buf = f.AppendUint32(buf, uint32(i32))
+	_ = int32(f.Uint32(buf))
+	return buf
+}
+
+func reused(buf []byte, i32 int32) []byte {
+	u := uint32(i32)
+	buf = binary.BigEndian.AppendUint32(buf, u)
+	println(u)
+	return buf
+}
+	`}, 7, gosec.NewConfig()},
 	{[]string{`
 package main
 

@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"go/types"
 	"math"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/buildssa"
@@ -140,7 +141,145 @@ func (s *overflowState) isSafeConversion(instr *ssa.Convert, dstInt IntTypeInfo)
 	if s.hasRangeCheck(instr.X, dstInt, instr.Block()) {
 		return true
 	}
+
+	// Same-width signed/unsigned conversions that only reinterpret the
+	// bit pattern for encoding/binary are lossless by construction: the
+	// package offers no signed variants, so e.g. uint32(i) passed to
+	// binary.BigEndian.AppendUint32 and int32(binary.BigEndian.Uint32(b))
+	// are the intended way to encode and decode signed values.
+	if isBinaryEndianReinterpretation(instr) {
+		return true
+	}
 	return false
+}
+
+// binaryEndianWidths maps the encoding/binary ByteOrder and
+// AppendByteOrder integer methods to the width of the value they encode
+// or decode.
+var binaryEndianWidths = map[string]int{
+	"Uint16":       16,
+	"Uint32":       32,
+	"Uint64":       64,
+	"PutUint16":    16,
+	"PutUint32":    32,
+	"PutUint64":    64,
+	"AppendUint16": 16,
+	"AppendUint32": 32,
+	"AppendUint64": 64,
+}
+
+// isBinaryEndianReinterpretation reports whether instr is a same-width
+// signed/unsigned conversion whose only purpose is to reinterpret the
+// bit pattern for an encoding/binary endian method: either a signed
+// value converted to the unsigned type of the same width and passed
+// directly as the value argument of a matching PutUint*/AppendUint*
+// call, or the result of a Uint* call converted to the signed type of
+// the same width. Any other use of the converted value keeps the
+// conversion subject to the overflow check.
+func isBinaryEndianReinterpretation(instr *ssa.Convert) bool {
+	srcBasic, _ := instr.X.Type().Underlying().(*types.Basic)
+	dstBasic, _ := instr.Type().Underlying().(*types.Basic)
+	if srcBasic == nil || dstBasic == nil {
+		return false
+	}
+
+	width, signedToUnsigned, ok := sameWidthSignedUnsigned(srcBasic.Kind(), dstBasic.Kind())
+	if !ok {
+		return false
+	}
+
+	if !signedToUnsigned {
+		// Decoding: int32(binary.BigEndian.Uint32(b)).
+		call, ok := instr.X.(*ssa.Call)
+		if !ok {
+			return false
+		}
+		name, _, ok := binaryEndianMethod(call)
+		return ok && binaryEndianWidths[name] == width && strings.HasPrefix(name, "Uint")
+	}
+
+	// Encoding: binary.BigEndian.AppendUint32(buf, uint32(i)). Every use
+	// of the converted value must be the value argument of a matching
+	// PutUint*/AppendUint* call.
+	refs := instr.Referrers()
+	if refs == nil || len(*refs) == 0 {
+		return false
+	}
+	for _, ref := range *refs {
+		call, ok := ref.(*ssa.Call)
+		if !ok {
+			return false
+		}
+		name, valueArg, ok := binaryEndianMethod(call)
+		if !ok || binaryEndianWidths[name] != width || valueArg < 0 ||
+			valueArg >= len(call.Call.Args) || call.Call.Args[valueArg] != instr {
+			return false
+		}
+	}
+	return true
+}
+
+// sameWidthSignedUnsigned reports the width when src and dst are the
+// signed and unsigned integer types of the same width (16, 32, or 64
+// bits), and whether the conversion goes from signed to unsigned.
+func sameWidthSignedUnsigned(src, dst types.BasicKind) (width int, signedToUnsigned bool, ok bool) {
+	switch {
+	case src == types.Int16 && dst == types.Uint16:
+		return 16, true, true
+	case src == types.Uint16 && dst == types.Int16:
+		return 16, false, true
+	case src == types.Int32 && dst == types.Uint32:
+		return 32, true, true
+	case src == types.Uint32 && dst == types.Int32:
+		return 32, false, true
+	case src == types.Int64 && dst == types.Uint64:
+		return 64, true, true
+	case src == types.Uint64 && dst == types.Int64:
+		return 64, false, true
+	}
+	return 0, false, false
+}
+
+// binaryEndianMethod identifies a call to an encoding/binary ByteOrder
+// or AppendByteOrder integer method, whether made on a concrete endian
+// value (binary.BigEndian, binary.LittleEndian, binary.NativeEndian)
+// or through the binary.ByteOrder / binary.AppendByteOrder interfaces.
+// It returns the method name and, for PutUint*/AppendUint* methods, the
+// index of the value argument in call.Call.Args (-1 for Uint* methods).
+func binaryEndianMethod(call *ssa.Call) (name string, valueArg int, ok bool) {
+	receiverArg := 0
+	if call.Call.IsInvoke() {
+		method := call.Call.Method
+		if method == nil || method.Pkg() == nil || method.Pkg().Path() != "encoding/binary" {
+			return "", -1, false
+		}
+		name = method.Name()
+	} else {
+		fn := call.Call.StaticCallee()
+		if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "encoding/binary" ||
+			fn.Signature == nil || fn.Signature.Recv() == nil {
+			return "", -1, false
+		}
+		name = fn.Name()
+		// Static method calls pass the receiver as the first argument.
+		receiverArg = 1
+	}
+
+	if _, ok := binaryEndianWidths[name]; !ok {
+		return "", -1, false
+	}
+	if strings.HasPrefix(name, "Uint") {
+		// Uint*(buf): no value argument.
+		if len(call.Call.Args) != receiverArg+1 {
+			return "", -1, false
+		}
+		return name, -1, true
+	}
+	// PutUint*(buf, value) and AppendUint*(buf, value).
+	if len(call.Call.Args) != receiverArg+2 {
+		return "", -1, false
+	}
+	return name, receiverArg + 1, true
 }
 
 func hasOverflow(srcInfo, dstInfo IntTypeInfo) bool {
