@@ -457,4 +457,39 @@ func main() {
  net.Listen("tcp", ""+address)
 }
 `}, 0, gosec.NewConfig()},
+	// Bind to the unspecified IPv6 address with a zone identifier
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+	net.Listen("tcp", "[::%eth0]:2000")
+}
+`}, 1, gosec.NewConfig()},
+	// Bind to all interfaces through a parenthesized address
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+	net.Listen(("tcp"), (":2000"))
+}
+`}, 1, gosec.NewConfig()},
+	// A network that is not known statically is still checked, while a
+	// partially known Unix network name is not
+	{[]string{`
+package main
+
+import (
+	"net"
+	"os"
+)
+
+func main() {
+	net.Listen(os.Getenv("NETWORK"), ":2000")
+	net.Listen("unix"+os.Getenv("SUFFIX"), "[::]:2000")
+}
+`}, 1, gosec.NewConfig()},
 }
