@@ -545,6 +545,18 @@ func (s *sqlStrFormat) checkQuery(call *ast.CallExpr, ctx *gosec.Context) (*issu
 	return foundIssue, nil
 }
 
+// formatString returns the format string passed to a formatting call. The
+// type checker already knows the value of a constant format, including one
+// built by concatenating other constants, which ConcatString cannot resolve.
+func formatString(expr ast.Expr, ctx *gosec.Context) (string, bool) {
+	if ctx.Info != nil {
+		if tv := ctx.Info.Types[expr]; tv.Value != nil && tv.Value.Kind() == constant.String {
+			return constant.StringVal(tv.Value), true
+		}
+	}
+	return gosec.ConcatString(expr, ctx)
+}
+
 // checkFormatting checks if a formatting call builds a risky SQL query.
 func (s *sqlStrFormat) checkFormatting(n ast.Node, ctx *gosec.Context) *issue.Issue {
 	// argIndex changes the function argument which gets matched to the regex
@@ -567,7 +579,7 @@ func (s *sqlStrFormat) checkFormatting(n ast.Node, ctx *gosec.Context) *issue.Is
 			return nil
 		}
 
-		formatter, ok := gosec.ConcatString(node.Args[argIndex], ctx)
+		formatter, ok := formatString(node.Args[argIndex], ctx)
 		if !ok || formatter == "" {
 			return nil
 		}
