@@ -467,6 +467,16 @@ func main() {
 	net.Listen("tcp", "[::%eth0]:2000")
 }
 `}, 1, gosec.NewConfig()},
+	// Bind to the unspecified IPv6 address without a port
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+	net.Listen("tcp", "[::]")
+}
+`}, 1, gosec.NewConfig()},
 	// Bind to all interfaces through a parenthesized address
 	{[]string{`
 package main
