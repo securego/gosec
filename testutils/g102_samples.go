@@ -474,7 +474,8 @@ package main
 import "net"
 
 func main() {
-	net.Listen(("tcp"), (":2000"))
+	addr := ":2000"
+	net.Listen("tcp", (addr))
 }
 `}, 1, gosec.NewConfig()},
 	// A network that is not known statically is still checked, while a
