@@ -290,9 +290,9 @@ func (r *credentials) Match(n ast.Node, ctx *gosec.Context) (*issue.Issue, error
 	return nil, nil
 }
 
-// assignedName returns the name a credential is assigned to: a variable
-// (password = ...), a struct field (cfg.Password = ...) or a string map key
-// (m["password"] = ...).
+// assignedName returns the name a credential is assigned to or compared
+// with: a variable (password), a struct field (cfg.Password) or a string map
+// key (m["password"]).
 func assignedName(lhs ast.Expr) (string, bool) {
 	switch lhs := lhs.(type) {
 	case *ast.Ident:
@@ -370,16 +370,14 @@ func (r *credentials) matchValueSpec(valueSpec *ast.ValueSpec, ctx *gosec.Contex
 
 func (r *credentials) matchEqualityCheck(binaryExpr *ast.BinaryExpr, ctx *gosec.Context) (*issue.Issue, error) {
 	if binaryExpr.Op == token.EQL || binaryExpr.Op == token.NEQ {
-		ident, ok := binaryExpr.X.(*ast.Ident)
+		name, ok := assignedName(binaryExpr.X)
+		valueNode := binaryExpr.Y
 		if !ok {
-			ident, _ = binaryExpr.Y.(*ast.Ident)
+			name, ok = assignedName(binaryExpr.Y)
+			valueNode = binaryExpr.X
 		}
 
-		if ident != nil && gosec.RegexMatchWithCache(r.pattern, ident.Name) {
-			valueNode := binaryExpr.Y
-			if !ok {
-				valueNode = binaryExpr.X
-			}
+		if ok && gosec.RegexMatchWithCache(r.pattern, name) {
 			if val, err := gosec.GetString(valueNode); err == nil {
 				if r.ignoreEntropy || (!r.ignoreEntropy && r.isHighEntropyString(val)) {
 					return ctx.NewIssue(binaryExpr, r.ID(), r.What, r.Severity, r.Confidence), nil

@@ -545,6 +545,78 @@ func main() {
 	_ = m
 }
 `}, 0, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+type Config struct {
+	Password string
+}
+
+func main() {
+	var cfg Config
+	if cfg.Password == "f62e5bcda4fae4f82370da0c6f20697b8f8447ef" {
+		fmt.Println("password equality")
+	}
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+type Config struct {
+	Password string
+}
+
+func main() {
+	var cfg Config
+	if "f62e5bcda4fae4f82370da0c6f20697b8f8447ef" != cfg.Password {
+		fmt.Println("password equality")
+	}
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	m := map[string]string{}
+	if m["password"] == "f62e5bcda4fae4f82370da0c6f20697b8f8447ef" {
+		fmt.Println("password equality")
+	}
+}
+`}, 1, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+type Config struct {
+	Password string
+}
+
+func main() {
+	var cfg Config
+	if cfg.Password == "secret" { // low entropy
+		fmt.Println("password equality")
+	}
+}
+`}, 0, gosec.NewConfig()},
+		{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	m := map[string]string{}
+	if m["checksum"] == "f62e5bcda4fae4f82370da0c6f20697b8f8447ef" {
+		fmt.Println("checksum equality")
+	}
+}
+`}, 0, gosec.NewConfig()},
 	}
 
 	// SampleCodeG101Values code snippets for hardcoded credentials
