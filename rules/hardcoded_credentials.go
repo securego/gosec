@@ -290,32 +290,47 @@ func (r *credentials) Match(n ast.Node, ctx *gosec.Context) (*issue.Issue, error
 	return nil, nil
 }
 
+// assignedName returns the name a credential is assigned to: a variable
+// (password = ...), a struct field (cfg.Password = ...) or a string map key
+// (m["password"] = ...).
+func assignedName(lhs ast.Expr) (string, bool) {
+	switch lhs := lhs.(type) {
+	case *ast.Ident:
+		return lhs.Name, true
+	case *ast.SelectorExpr:
+		return lhs.Sel.Name, true
+	case *ast.IndexExpr:
+		if key, err := gosec.GetString(lhs.Index); err == nil {
+			return key, true
+		}
+	}
+	return "", false
+}
+
 func (r *credentials) matchAssign(assign *ast.AssignStmt, ctx *gosec.Context) (*issue.Issue, error) {
 	for _, i := range assign.Lhs {
-		if ident, ok := i.(*ast.Ident); ok {
-			// First check LHS to find anything being assigned to variables whose name appears to be a cred
-			if gosec.RegexMatchWithCache(r.pattern, ident.Name) {
-				for _, e := range assign.Rhs {
-					if val, err := gosec.GetString(e); err == nil {
-						if r.ignoreEntropy || (!r.ignoreEntropy && r.isHighEntropyString(val)) {
-							return ctx.NewIssue(assign, r.ID(), r.What, r.Severity, r.Confidence), nil
-						}
+		// First check LHS to find anything being assigned to names that appear to be a cred
+		if name, ok := assignedName(i); ok && gosec.RegexMatchWithCache(r.pattern, name) {
+			for _, e := range assign.Rhs {
+				if val, err := gosec.GetString(e); err == nil {
+					if r.ignoreEntropy || (!r.ignoreEntropy && r.isHighEntropyString(val)) {
+						return ctx.NewIssue(assign, r.ID(), r.What, r.Severity, r.Confidence), nil
 					}
 				}
 			}
+		}
+	}
 
-			// Now that no names were matched, match the RHS to see if the actual values being assigned are creds
-			for _, e := range assign.Rhs {
-				val, err := gosec.GetString(e)
-				if err != nil {
-					continue
-				}
+	// Now that no names were matched, match the RHS to see if the actual values being assigned are creds
+	for _, e := range assign.Rhs {
+		val, err := gosec.GetString(e)
+		if err != nil {
+			continue
+		}
 
-				if r.shouldMatchSecretPatterns(val) {
-					if ok, patternName := r.isSecretPattern(val); ok {
-						return ctx.NewIssue(assign, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
-					}
-				}
+		if r.shouldMatchSecretPatterns(val) {
+			if ok, patternName := r.isSecretPattern(val); ok {
+				return ctx.NewIssue(assign, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
 			}
 		}
 	}
