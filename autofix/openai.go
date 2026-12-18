@@ -109,7 +109,7 @@ func (o *openaiWrapper) GenerateSolution(ctx context.Context, prompt string) (st
 
 func parseOpenAIModel(model string) openai.ChatModel {
 	switch model {
-	case "gpt-5.4":
+	case "openai", "gpt-5.4":
 		return openai.ChatModelGPT5_4
 	case "gpt-5.4-mini":
 		return openai.ChatModelGPT5_4Mini

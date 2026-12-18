@@ -25,6 +25,11 @@ func TestParseOpenAIModel_AllModels(t *testing.T) {
 			expected: openai.ChatModelGPT5_4,
 		},
 		{
+			name:     "openai alias resolves to default",
+			input:    "openai",
+			expected: openai.ChatModelGPT5_4,
+		},
+		{
 			name:     "gpt-5.4-mini",
 			input:    "gpt-5.4-mini",
 			expected: openai.ChatModelGPT5_4Mini,
