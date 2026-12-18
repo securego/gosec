@@ -380,4 +380,127 @@ func main() {
 	defer l.Close()
 }
 `}, 0, gosec.NewConfig()},
+	// Bind to the unspecified IPv6 address in expanded and IPv4-mapped forms
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+ net.Listen("tcp", "[0:0:0:0:0:0:0:0]:2000")
+ net.Listen("tcp", "[::ffff:0.0.0.0]:2000")
+ net.ListenPacket("udp", "[::ffff:0000:0000]:2000")
+}
+`}, 3, gosec.NewConfig()},
+
+	// Bind to all interfaces with an empty address
+	{[]string{`
+package main
+
+import (
+ "context"
+ "net"
+)
+
+func main() {
+ net.Listen("tcp", "")
+ net.ListenPacket("udp", "")
+ lc := &net.ListenConfig{}
+ lc.Listen(context.Background(), "tcp", "")
+ lc.ListenPacket(context.Background(), "udp", "")
+}
+`}, 4, gosec.NewConfig()},
+
+	// Bind to the unspecified IPv6 address built with string concatenation
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+ port := "2000"
+ net.Listen("tcp", "[0:0:0:0:0:0:0:0]:"+port)
+ net.Listen("tcp", "[::ffff:0.0.0.0]:"+port)
+}
+`}, 2, gosec.NewConfig()},
+
+	// Unix domain socket addresses are filesystem paths, not IP addresses
+	{[]string{`
+package main
+
+import (
+ "context"
+ "net"
+)
+
+func main() {
+ network := "unix"
+ net.Listen("unix", "")
+ net.Listen(network, ":2000")
+ net.ListenPacket("unixgram", "0.0.0.0")
+ lc := &net.ListenConfig{}
+ lc.Listen(context.Background(), "unixpacket", "[::]:2000")
+}
+`}, 0, gosec.NewConfig()},
+
+	// Loopback and hostname addresses do not bind to all interfaces
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+ address := "127.0.0.1:2000"
+ net.Listen("tcp", "[0:0:0:0:0:0:0:1]:2000")
+ net.Listen("tcp", "[::ffff:127.0.0.1]:2000")
+ net.Listen("tcp", "0.0.0.0.example.com:2000")
+ net.Listen("tcp", ""+address)
+}
+`}, 0, gosec.NewConfig()},
+	// Bind to the unspecified IPv6 address with a zone identifier
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+	net.Listen("tcp", "[::%eth0]:2000")
+}
+`}, 1, gosec.NewConfig()},
+	// Bind to the unspecified IPv6 address without a port
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+	net.Listen("tcp", "[::]")
+}
+`}, 1, gosec.NewConfig()},
+	// Bind to all interfaces through a parenthesized address
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+	addr := ":2000"
+	net.Listen("tcp", (addr))
+}
+`}, 1, gosec.NewConfig()},
+	// A network that is not known statically is still checked, while a
+	// partially known Unix network name is not
+	{[]string{`
+package main
+
+import (
+	"net"
+	"os"
+)
+
+func main() {
+	net.Listen(os.Getenv("NETWORK"), ":2000")
+	net.Listen("unix"+os.Getenv("SUFFIX"), "[::]:2000")
+}
+`}, 1, gosec.NewConfig()},
 }
