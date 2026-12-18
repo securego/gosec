@@ -27,7 +27,7 @@ func (r *urlJoin) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
 	}
 	var elems []ast.Expr
 	switch {
-	case r.calls.ContainsPkgCallExpr(n, c, false) != nil:
+	case len(call.Args) > 0 && r.calls.ContainsPkgCallExpr(n, c, false) != nil:
 		// Package-level url.JoinPath(base, elem ...string): the base is the
 		// URL to join onto, only the trailing elements are path segments.
 		elems = call.Args[1:]

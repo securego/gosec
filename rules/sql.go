@@ -561,7 +561,8 @@ func formatString(expr ast.Expr, ctx *gosec.Context) (string, bool) {
 func (s *sqlStrFormat) checkFormatting(n ast.Node, ctx *gosec.Context) *issue.Issue {
 	// argIndex changes the function argument which gets matched to the regex
 	argIndex := 0
-	if node := s.fmtCalls.ContainsPkgCallExpr(n, ctx, false); node != nil {
+	// Code that does not compile can call fmt.Fprintf with too few arguments.
+	if node := s.fmtCalls.ContainsPkgCallExpr(n, ctx, false); node != nil && len(node.Args) > 0 {
 		// if the function is fmt.Fprintf, search for SQL statement in Args[1] instead
 		if sel, ok := node.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Fprintf" {
 			// if os.Stderr or os.Stdout is in Arg[0], mark as no issue
@@ -575,7 +576,7 @@ func (s *sqlStrFormat) checkFormatting(n ast.Node, ctx *gosec.Context) *issue.Is
 		}
 
 		// no formatter
-		if len(node.Args) == 0 {
+		if len(node.Args) <= argIndex {
 			return nil
 		}
 

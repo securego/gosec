@@ -170,7 +170,8 @@ func createsFile(call *ast.CallExpr, c *gosec.Context) bool {
 }
 
 func (t *badTempFile) Match(n ast.Node, c *gosec.Context) (gi *issue.Issue, err error) {
-	if node := t.calls.ContainsPkgCallExpr(n, c, false); node != nil {
+	// Code that does not compile can call these functions without arguments.
+	if node := t.calls.ContainsPkgCallExpr(n, c, false); node != nil && len(node.Args) > 0 {
 		return t.findTempDirArgs(n, c, node.Args[0]), nil
 	}
 	if node := t.openFileCalls.ContainsPkgCallExpr(n, c, false); node != nil && len(node.Args) == 3 {
