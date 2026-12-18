@@ -1463,6 +1463,12 @@ func (a *Analyzer) valueReachableFromParams(v ssa.Value, taintedParams map[*ssa.
 		}
 		return false
 	case *ssa.Call:
+		// A sanitizer breaks the chain inside the callee just as it does in
+		// the caller (see isTainted), so a helper that returns
+		// url.PathEscape(param) does not propagate taint to its result.
+		if a.isSanitizerCall(val) {
+			return false
+		}
 		// Check if any arg to this call comes from tainted params
 		for _, arg := range val.Call.Args {
 			if a.valueReachableFromParams(arg, taintedParams, visited, depth+1) {
