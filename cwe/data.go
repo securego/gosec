@@ -68,6 +68,11 @@ var idWeaknesses = map[string]*Weakness{
 		Description: "The product exposes sensitive information to an actor that is not explicitly authorized to have access to that information.",
 		Name:        "Exposure of Sensitive Information to an Unauthorized Actor",
 	},
+	"208": {
+		ID:          "208",
+		Description: "Two separate operations in a product require different amounts of time to complete, in a way that is observable to an actor and reveals security-relevant information about the state of the product, such as whether a particular operation was successful or not.",
+		Name:        "Observable Timing Discrepancy",
+	},
 	"242": {
 		ID:          "242",
 		Description: "The program calls a function that can never be guaranteed to work safely.",

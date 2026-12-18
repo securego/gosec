@@ -95,6 +95,10 @@ var _ = Describe("gosec analyzers", func() {
 			runner("G408", testutils.SampleCodeG408)
 		})
 
+		It("should detect non-constant-time HMAC digest comparison", func() {
+			runner("G409", testutils.SampleCodeG409)
+		})
+
 		It("should detect out of bounds slice access", func() {
 			runner("G602", testutils.SampleCodeG602)
 		})
