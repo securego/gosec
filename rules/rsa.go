@@ -34,12 +34,13 @@ type weakKeyStrength struct {
 // Match overrides the base to check the bits argument of rsa.GenerateKey and
 // rsa.GenerateMultiPrimeKey
 func (w *weakKeyStrength) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
+	// Code that does not compile can pass too few arguments.
 	// rsa.GenerateKey(random, bits)
-	if callExpr := w.calls.ContainsPkgCallExpr(n, c, false); callExpr != nil {
+	if callExpr := w.calls.ContainsPkgCallExpr(n, c, false); callExpr != nil && len(callExpr.Args) > 1 {
 		return w.checkBits(n, callExpr.Args[1], c), nil
 	}
 	// rsa.GenerateMultiPrimeKey(random, nprimes, bits)
-	if callExpr := w.multiPrimeCalls.ContainsPkgCallExpr(n, c, false); callExpr != nil {
+	if callExpr := w.multiPrimeCalls.ContainsPkgCallExpr(n, c, false); callExpr != nil && len(callExpr.Args) > 2 {
 		return w.checkBits(n, callExpr.Args[2], c), nil
 	}
 	return nil, nil
