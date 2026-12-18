@@ -24,4 +24,32 @@ func HelloServer(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Hello, %s!", r.URL.Path[1:])
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	h "net/http"
+)
+
+const root = "/"
+
+func main() {
+	_ = h.Dir("/")
+	_ = http.Dir(root)
+	_ = http.Dir("/var/www")
+}
+`}, 2, gosec.NewConfig()},
+	{[]string{`
+package main
+
+type fake struct{}
+
+func (fake) Dir(s string) string { return s }
+
+func main() {
+	http := fake{}
+	_ = http.Dir("/")
+}
+`}, 0, gosec.NewConfig()},
 }
