@@ -109,4 +109,68 @@ func main() {
 	fmt.Println(b, err)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	var bigValue, err = strconv.Atoi("2147483648")
+	if err != nil {
+		panic(err)
+	}
+	value := int32(bigValue)
+	fmt.Println(value)
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+var port, _ = strconv.Atoi("65536")
+
+func main() {
+	fmt.Println(int16(port))
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	var bigValue, err = strconv.Atoi("2147483648")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(int64(bigValue))
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	var value = 10
+	if value == 10 {
+		var value, _ = strconv.Atoi("2147483648")
+		fmt.Println(value)
+	}
+	fmt.Println(int32(value))
+}
+`}, 0, gosec.NewConfig()},
 }
