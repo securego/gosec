@@ -17,6 +17,51 @@ func main() {
 
 }
 `}, 1, gosec.NewConfig()},
+	// Issue #1877: accesses guarded by len(s) == 0 must not be reported when
+	// the slice comes from a slice literal; only the unguarded access is.
+	{[]string{`
+package main
+
+import "fmt"
+
+func equalityGuard(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
+}
+
+func shortCircuit(args []string) bool {
+	return len(args) == 0 || args[0] == "-h"
+}
+
+func subslice(args []string) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	return args[1:]
+}
+
+func unguarded(args []string) string {
+	return args[0]
+}
+
+func handler(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
+}
+
+func main() {
+	fmt.Println(equalityGuard([]string{}))
+	fmt.Println(shortCircuit([]string{}))
+	fmt.Println(subslice([]string{}))
+	fmt.Println(unguarded([]string{}))
+	args := []string{"cmd"}
+	fmt.Println(handler(args[1:]))
+}
+`}, 1, gosec.NewConfig()},
 	{[]string{`
 package main
 
