@@ -42,17 +42,16 @@ func (i *integerOverflowCheck) Match(node ast.Node, ctx *gosec.Context) (*issue.
 
 	switch n := node.(type) {
 	case *ast.AssignStmt:
-		for _, expr := range n.Rhs {
-			if callExpr, ok := expr.(*ast.CallExpr); ok && i.calls.ContainsPkgCallExpr(callExpr, ctx, false) != nil {
-				if len(n.Lhs) > 0 {
-					if idt, ok := n.Lhs[0].(*ast.Ident); ok && idt.Name != "_" {
-						if obj := ctx.Info.ObjectOf(idt); obj != nil {
-							if v, ok := obj.(*types.Var); ok {
-								atoiVars[v] = struct{}{}
-							}
-						}
-					}
-				}
+		for idx, expr := range n.Rhs {
+			if idx < len(n.Lhs) {
+				i.trackAtoiVar(expr, n.Lhs[idx], ctx, atoiVars)
+			}
+		}
+	case *ast.ValueSpec:
+		// var v, err = strconv.Atoi(s)
+		for idx, expr := range n.Values {
+			if idx < len(n.Names) {
+				i.trackAtoiVar(expr, n.Names[idx], ctx, atoiVars)
 			}
 		}
 	case *ast.CallExpr:
@@ -76,11 +75,26 @@ func (i *integerOverflowCheck) Match(node ast.Node, ctx *gosec.Context) (*issue.
 	return nil, nil
 }
 
+// trackAtoiVar records lhs when rhs is a tracked strconv.Atoi call.
+func (i *integerOverflowCheck) trackAtoiVar(rhs, lhs ast.Expr, ctx *gosec.Context, atoiVars map[*types.Var]struct{}) {
+	callExpr, ok := rhs.(*ast.CallExpr)
+	if !ok || i.calls.ContainsPkgCallExpr(callExpr, ctx, false) == nil {
+		return
+	}
+	idt, ok := lhs.(*ast.Ident)
+	if !ok || idt.Name == "_" {
+		return
+	}
+	if v, ok := ctx.Info.ObjectOf(idt).(*types.Var); ok {
+		atoiVars[v] = struct{}{}
+	}
+}
+
 // NewIntegerOverflowCheck detects potential integer overflow from strconv.Atoi conversion to int16/int32
 func NewIntegerOverflowCheck(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	rule := &integerOverflowCheck{
 		callListRule: newCallListRule(id, "Potential Integer overflow made by strconv.Atoi result conversion to int16/32", issue.High, issue.Medium),
 	}
 	rule.Add("strconv", "Atoi")
-	return rule, []ast.Node{(*ast.AssignStmt)(nil), (*ast.CallExpr)(nil)}
+	return rule, []ast.Node{(*ast.AssignStmt)(nil), (*ast.ValueSpec)(nil), (*ast.CallExpr)(nil)}
 }
