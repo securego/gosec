@@ -19,6 +19,7 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/types"
+	"io/fs"
 	"slices"
 	"strconv"
 
@@ -80,7 +81,8 @@ func (r *filePermissions) isTooPermissive(callexpr *ast.CallExpr, c *gosec.Conte
 	}
 	modeArg := callexpr.Args[len(callexpr.Args)-1]
 	mode, ok := fileModeValue(modeArg, c)
-	return ok && !modeIsSubset(mode, r.mode) || isOsPerm(modeArg)
+	// The sticky bit grants no access, so it is left out of the comparison.
+	return ok && !modeIsSubset(mode&^int64(fs.ModeSticky), r.mode) || isOsPerm(modeArg)
 }
 
 // matchMethod matches calls to the given methods, identified by their full
