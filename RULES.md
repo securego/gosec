@@ -75,6 +75,7 @@
 - G406 — Detect the usage of deprecated MD4 or RIPEMD160 (**AST**)
 - G407 — Use of hardcoded IV/nonce for encryption (**SSA**)
 - G408 — Stateful misuse of `ssh.PublicKeyCallback` leading to auth bypass (**SSA**)
+- G409 — Comparison of an HMAC digest is not constant-time (**SSA**)
 
 ### G5xx: Import Blocklist
 

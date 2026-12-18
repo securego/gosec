@@ -98,6 +98,12 @@ func TestTaintAnalyzerConstructors(t *testing.T) {
 			id:          "G124",
 			description: "Insecure HTTP cookie configuration",
 		},
+		{
+			name:        "HMACComparison",
+			constructor: newHMACComparisonAnalyzer,
+			id:          "G409",
+			description: "Comparison of an HMAC digest is not constant-time",
+		},
 	}
 
 	for _, tt := range tests {
