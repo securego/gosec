@@ -203,6 +203,21 @@ var _ = Describe("loadRules", func() {
 		_, hasG103 := rules.Rules["G103"]
 		Expect(hasG103).To(BeFalse())
 	})
+
+	It("should trim whitespace around comma-separated rule IDs", func() {
+		included := loadRules(" G101 , G102 ", "")
+		Expect(included.Rules).To(HaveLen(2))
+		Expect(included.Rules).To(HaveKey("G101"))
+		Expect(included.Rules).To(HaveKey("G102"))
+
+		excluded := loadRules("", " G101 , G102 ")
+		Expect(excluded.Rules).NotTo(HaveKey("G101"))
+		Expect(excluded.Rules).NotTo(HaveKey("G102"))
+
+		allRules := loadRules("", "")
+		blank := loadRules(" , ", " , ")
+		Expect(blank.Rules).To(HaveLen(len(allRules.Rules)))
+	})
 })
 
 var _ = Describe("loadAnalyzers", func() {
@@ -241,6 +256,21 @@ var _ = Describe("loadAnalyzers", func() {
 			Expect(analyzers).NotTo(BeNil())
 			Expect(len(analyzers.Analyzers)).To(BeNumerically("<", len(allAnalyzers.Analyzers)))
 		}
+	})
+
+	It("should trim whitespace around comma-separated analyzer IDs", func() {
+		included := loadAnalyzers(" G115 , G602 ", "")
+		Expect(included.Analyzers).To(HaveLen(2))
+		Expect(included.Analyzers).To(HaveKey("G115"))
+		Expect(included.Analyzers).To(HaveKey("G602"))
+
+		excluded := loadAnalyzers("", " G115 , G602 ")
+		Expect(excluded.Analyzers).NotTo(HaveKey("G115"))
+		Expect(excluded.Analyzers).NotTo(HaveKey("G602"))
+
+		allAnalyzers := loadAnalyzers("", "")
+		blank := loadAnalyzers(" , ", " , ")
+		Expect(blank.Analyzers).To(HaveLen(len(allAnalyzers.Analyzers)))
 	})
 })
 
