@@ -294,5 +294,34 @@ func main() {
 	_, _ = crand.Read(b)
 }
 `}, 0, gosec.Config{gosec.Globals: map[gosec.GlobalOption]string{gosec.Audit: "enabled"}}},
+		{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	_, err := "unused", os.Remove("foo.txt")
+	fmt.Println(err)
+}
+`}, 0, gosec.Config{gosec.Globals: map[gosec.GlobalOption]string{gosec.Audit: "enabled"}}},
+		{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+func main() {
+	err, _ := os.Remove("a.txt"), os.Remove("b.txt")
+	fmt.Println(err)
+	name, _ := strconv.Itoa(1), os.Remove("c.txt")
+	fmt.Println(name)
+}
+`}, 2, gosec.Config{gosec.Globals: map[gosec.GlobalOption]string{gosec.Audit: "enabled"}}},
 	}
 )
