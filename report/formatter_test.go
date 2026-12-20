@@ -605,7 +605,7 @@ var _ = Describe("Formatter", func() {
 			Expect(result).To(ContainSubstring(`"Issues":[{`))
 		})
 
-		It("non-json/sarif formats should filter out suppressed issues", func() {
+		It("keeps suppressions for JSON and SARIF after printing a text report", func() {
 			regularIssue := createIssue("G102", issue.GetCweByRule("G102"))
 			errors := map[string][]gosec.Error{}
 			reportInfo := gosec.NewReportInfo([]*issue.Issue{&suppressedIssue, &regularIssue}, &gosec.Metrics{}, errors)
@@ -614,9 +614,17 @@ var _ = Describe("Formatter", func() {
 			err := CreateReport(buf, "text", false, []string{}, reportInfo)
 			Expect(err).ShouldNot(HaveOccurred())
 
-			result := buf.String()
-			// Should contain the regular issue but processing depends on filtering
-			Expect(result).To(ContainSubstring("Summary"))
+			Expect(buf.String()).To(ContainSubstring(regularIssue.RuleID))
+			Expect(buf.String()).NotTo(ContainSubstring(suppressedIssue.RuleID))
+
+			for _, format := range []string{"json", "sarif"} {
+				buf.Reset()
+				Expect(CreateReport(buf, format, false, nil, reportInfo)).To(Succeed())
+				result := stripString(buf.String())
+				Expect(result).To(ContainSubstring(regularIssue.RuleID), format)
+				Expect(result).To(ContainSubstring(suppressedIssue.RuleID), format)
+				Expect(result).To(ContainSubstring(`"justification":"justification"`), format)
+			}
 		})
 
 		It("csv format should filter out suppressed issues", func() {
