@@ -1,6 +1,8 @@
 package gosec_test
 
 import (
+	"go/ast"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -49,6 +51,22 @@ var _ = Describe("Import Tracker", func() {
 			Expect(files).Should(HaveLen(1))
 			tracker.TrackFile(files[0])
 			Expect(tracker.Imported).Should(Equal(map[string][]string{"fmt": {"fm"}}))
+		})
+		It("should only treat a pure version segment as version information", func() {
+			tracker := gosec.NewImportTracker()
+			file := &ast.File{Imports: []*ast.ImportSpec{
+				{Path: &ast.BasicLit{Value: `"net"`}},
+				{Path: &ast.BasicLit{Value: `"golang.org/x/net/ipv4"`}},
+				{Path: &ast.BasicLit{Value: `"golang.org/x/net/ipv6"`}},
+				{Path: &ast.BasicLit{Value: `"math/rand/v2"`}},
+			}}
+			tracker.TrackFile(file)
+			Expect(tracker.Imported).Should(Equal(map[string][]string{
+				"net":                   {"net"},
+				"golang.org/x/net/ipv4": {"ipv4"},
+				"golang.org/x/net/ipv6": {"ipv6"},
+				"math/rand/v2":          {"rand"},
+			}))
 		})
 	})
 })
