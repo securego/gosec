@@ -1559,4 +1559,70 @@ func main() {
 	defer db.Exec("SELECT * FROM foo WHERE name = " + os.Args[1])
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+// SQL prefix in a named constant
+package main
+
+import (
+	"database/sql"
+	"os"
+)
+
+const prefix = "SELECT * FROM foo WHERE name = '"
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	rows, err := db.Query(prefix + os.Args[1] + "'")
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// SQL prefix in a parenthesized expression
+package main
+
+import (
+	"database/sql"
+	"os"
+)
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	rows, err := db.Query(("SELECT * FROM foo WHERE name = '") + os.Args[1] + "'")
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Constant-only concatenation with a named constant
+package main
+
+import (
+	"database/sql"
+)
+
+const prefix = "SELECT * FROM foo WHERE name = '"
+
+func main() {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		panic(err)
+	}
+	rows, err := db.Query(prefix + "foo" + "'")
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`}, 0, gosec.NewConfig()},
 }
