@@ -7,6 +7,39 @@ var SampleCodeG204 = []CodeSample{
 	{[]string{`
 package main
 
+import "os"
+
+func run(cmd string) {
+	proc, err := os.StartProcess(cmd, []string{cmd, "-la"}, &os.ProcAttr{})
+	_ = proc
+	_ = err
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import "os"
+
+func run(argv []string) {
+	proc, err := os.StartProcess("/bin/ls", argv, &os.ProcAttr{})
+	_ = proc
+	_ = err
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import "os"
+
+func main() {
+	proc, err := os.StartProcess("/bin/ls", []string{"/bin/ls", "-la"}, &os.ProcAttr{Dir: "/tmp", Env: []string{"PATH=/bin"}})
+	_ = proc
+	_ = err
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
 import (
 	"log"
 	"os/exec"
