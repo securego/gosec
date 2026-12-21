@@ -21,6 +21,7 @@ import (
 	"go/types"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -458,10 +459,7 @@ func GetDominators(block *ssa.BasicBlock) []*ssa.BasicBlock {
 		doms = append(doms, curr)
 		curr = curr.Idom()
 	}
-	// Reverse to get root-to-block order
-	for i, j := 0, len(doms)-1; i < j; i, j = i+1, j-1 {
-		doms[i], doms[j] = doms[j], doms[i]
-	}
+	slices.Reverse(doms)
 	return doms
 }
 

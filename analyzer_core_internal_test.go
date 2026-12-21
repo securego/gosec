@@ -31,6 +31,18 @@ func TestCheckAnalyzersShortCircuitsWithoutAnalyzers(t *testing.T) {
 	}
 }
 
+func TestCheckAnalyzersHandlesNilPackage(t *testing.T) {
+	t.Parallel()
+
+	a := NewAnalyzer(NewConfig(), false, false, false, 1, log.New(io.Discard, "", 0))
+	a.analyzerSet.Register(&analysis.Analyzer{Name: "dummy", Run: func(*analysis.Pass) (any, error) { return nil, nil }}, false)
+
+	issues, stats := a.checkAnalyzers(nil, nil)
+	if len(issues) != 0 || stats == nil || stats.NumFound != 0 {
+		t.Fatalf("expected no issues and empty metrics, got %v, %#v", issues, stats)
+	}
+}
+
 func TestCheckAnalyzersHandlesSSABuildFailure(t *testing.T) {
 	t.Parallel()
 

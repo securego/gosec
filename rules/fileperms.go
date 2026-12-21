@@ -94,7 +94,7 @@ func matchMethod(n ast.Node, c *gosec.Context, fullNames ...string) (*ast.CallEx
 	}
 	callexpr, obj := gosec.GetCallObject(n, c)
 	fn, ok := obj.(*types.Func)
-	if !ok || !slices.Contains(fullNames, fn.FullName()) {
+	if callexpr == nil || !ok || !slices.Contains(fullNames, fn.FullName()) {
 		return nil, false
 	}
 	return callexpr, true

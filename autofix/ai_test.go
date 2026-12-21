@@ -3,6 +3,8 @@ package autofix
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -75,20 +77,25 @@ func TestGenerateSolutionByGemini_APIError(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockClient)
 }
 
-func TestGenerateSolution_UnsupportedProvider(t *testing.T) {
-	// Arrange
-	issues := []*issue.Issue{
-		{What: "Example issue 4"},
+func rejectingProvider(t *testing.T, useTLS bool) string {
+	t.Helper()
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	if useTLS {
+		server.StartTLS()
+	} else {
+		server.Start()
 	}
+	t.Cleanup(server.Close)
+	return server.URL
+}
 
-	// Act
-	// Note: With default OpenAI-compatible fallback, this will attempt to create an OpenAI client
-	// The test will fail during client initialization due to missing/invalid API key or base URL
-	err := GenerateSolution("custom-model", "", "", false, issues)
-
-	// Assert
-	// Expect an error during client initialization or API call
-	require.Error(t, err)
+func TestGenerateSolution_UnsupportedProvider(t *testing.T) {
+	// Custom models fall back to the OpenAI-compatible endpoint.
+	issues := []*issue.Issue{{What: "Example issue 4"}}
+	err := GenerateSolution("custom-model", "test-key", rejectingProvider(t, true), true, issues)
+	require.ErrorContains(t, err, "401")
 }
 
 func TestGenerateSolution_CachesSameIssue(t *testing.T) {
@@ -157,19 +164,16 @@ func TestGenerateSolution_EmptyIssues(t *testing.T) {
 }
 
 func TestGenerateSolution_ClaudeProvider(t *testing.T) {
-	// Arrange - test with valid claude model but no API key
+	t.Setenv("ANTHROPIC_BASE_URL", rejectingProvider(t, false))
 	issues := []*issue.Issue{{What: "Test issue"}}
-
-	// Act
-	err := GenerateSolution("claude-sonnet-4-6", "", "", false, issues)
-
-	// Assert
-	// Without a real API key, we expect an error from the API
-	require.Error(t, err)
+	err := GenerateSolution("claude-sonnet-4-6", "test-key", "", false, issues)
+	require.ErrorContains(t, err, "401")
 }
 
 func TestGenerateSolution_GeminiProvider(t *testing.T) {
-	// Arrange - test with valid gemini model but no API key
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("GOOGLE_API_KEY", "")
+	t.Setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
 	issues := []*issue.Issue{{What: "Test issue"}}
 
 	// Act
@@ -181,15 +185,9 @@ func TestGenerateSolution_GeminiProvider(t *testing.T) {
 }
 
 func TestGenerateSolution_OpenAIProvider(t *testing.T) {
-	// Arrange - test with valid openai model but no API key
 	issues := []*issue.Issue{{What: "Test issue"}}
-
-	// Act
-	err := GenerateSolution("gpt-5.4", "", "", false, issues)
-
-	// Assert
-	// Without a real API key, we expect an error from the API
-	require.Error(t, err)
+	err := GenerateSolution("gpt-5.4", "test-key", rejectingProvider(t, true), true, issues)
+	require.ErrorContains(t, err, "401")
 }
 
 func TestGenerateSolution_EachIssueGetsItsOwnTimeout(t *testing.T) {
