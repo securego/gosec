@@ -249,10 +249,15 @@ func (s *sqlStrConcat) checkQuery(call *ast.CallExpr, ctx *gosec.Context) (*issu
 	}
 
 	// Direct binary concatenation (e.g., "SELECT ..." + tainted)
-	if be, ok := query.(*ast.BinaryExpr); ok {
+	if be, ok := ast.Unparen(query).(*ast.BinaryExpr); ok {
 		operands := gosec.GetBinaryExprOperands(be)
-		if start, ok := operands[0].(*ast.BasicLit); ok {
-			if str, e := gosec.GetString(start); e == nil && s.MatchPatterns(str) {
+		// The leading operand may be a literal, a named constant or a
+		// parenthesized form of either; the type checker knows the
+		// constant string value in every case.
+		start, _ := operands[0].(ast.Expr)
+		if tv := ctx.Info.Types[ast.Unparen(start)]; tv.Value != nil &&
+			tv.Value.Kind() == constant.String {
+			if str := constant.StringVal(tv.Value); s.MatchPatterns(str) {
 				for _, op := range operands[1:] {
 					if isSafeOperand(op, ctx) {
 						continue
