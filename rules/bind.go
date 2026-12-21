@@ -189,6 +189,9 @@ func isIPType(expr ast.Expr, c *gosec.Context) bool {
 // nil identifier for a variable declared without a value. It returns nil
 // for parameters and other variables whose value is not known here.
 func resolveIdentExpr(ident *ast.Ident, c *gosec.Context) ast.Expr {
+	if ident == nil || c == nil || c.Info == nil {
+		return nil
+	}
 	obj := c.Info.Uses[ident]
 	if obj == nil {
 		obj = c.Info.Defs[ident]
@@ -196,34 +199,42 @@ func resolveIdentExpr(ident *ast.Ident, c *gosec.Context) ast.Expr {
 	if obj == nil {
 		return nil
 	}
-	switch decl := obj.Decl.(type) {
-	case *ast.AssignStmt:
-		for i, lhs := range decl.Lhs {
-			if id, ok := lhs.(*ast.Ident); ok && id.Name == ident.Name {
-				if len(decl.Rhs) == len(decl.Lhs) {
-					return decl.Rhs[i]
+	var found ast.Expr
+	for _, file := range c.PkgFiles {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch node := n.(type) {
+			case *ast.AssignStmt:
+				if node.Pos() >= ident.Pos() {
+					return true
 				}
-				if len(decl.Rhs) == 1 {
-					return decl.Rhs[0]
+				for i, lhs := range node.Lhs {
+					lhsIdent, ok := lhs.(*ast.Ident)
+					if !ok {
+						continue
+					}
+					if lhsIdent.Pos() == obj.Pos() || c.Info.Uses[lhsIdent] == obj || c.Info.Defs[lhsIdent] == obj {
+						if i < len(node.Rhs) {
+							found = node.Rhs[i]
+						} else if len(node.Rhs) == 1 {
+							found = node.Rhs[0]
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				for i, name := range node.Names {
+					if name.Pos() == obj.Pos() || c.Info.Defs[name] == obj {
+						if i < len(node.Values) {
+							found = node.Values[i]
+						} else if len(node.Values) == 1 {
+							found = node.Values[0]
+						}
+					}
 				}
 			}
-		}
-	case *ast.ValueSpec:
-		for i, name := range decl.Names {
-			if name.Name == ident.Name {
-				if len(decl.Values) == len(decl.Names) {
-					return decl.Values[i]
-				}
-				if len(decl.Values) == 1 {
-					return decl.Values[0]
-				}
-				if len(decl.Values) == 0 {
-					return &ast.Ident{Name: "nil"}
-				}
-			}
-		}
+			return true
+		})
 	}
-	return nil
+	return found
 }
 
 // bindsToAllInterfaces reports whether a listen address binds to all
