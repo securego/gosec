@@ -1050,6 +1050,13 @@ func (ra *RangeAnalyzer) ComputeRange(v ssa.Value, block *ssa.BasicBlock) *range
 				res.maxValueSet = true
 				res.isRangeCheck = true
 			}
+			if minVal, maxVal, ok := boundedMethodResult(callee); ok {
+				res.minValue = minVal
+				res.maxValue = maxVal
+				res.minValueSet = true
+				res.maxValueSet = true
+				res.isRangeCheck = true
+			}
 		}
 	case *ssa.Phi:
 		isSrcUnsigned := isUint(v)
@@ -1332,6 +1339,29 @@ func mathBitsCountMax(fn *ssa.Function) (uint64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// boundedMethodResults holds the smallest and largest result of standard library methods.
+var boundedMethodResults = map[string][2]uint64{
+	"(time.Time).Month":       {1, 12},
+	"(time.Time).Day":         {1, 31},
+	"(time.Time).YearDay":     {1, 366},
+	"(time.Time).Weekday":     {0, 6},
+	"(time.Time).Hour":        {0, 23},
+	"(time.Time).Minute":      {0, 59},
+	"(time.Time).Second":      {0, 59},
+	"(time.Time).Nanosecond":  {0, 999999999},
+	"(net/netip.Addr).BitLen": {0, 128},
+}
+
+// boundedMethodResult returns the result range of fn if it is in boundedMethodResults.
+func boundedMethodResult(fn *ssa.Function) (uint64, uint64, bool) {
+	obj, ok := fn.Object().(*types.Func)
+	if !ok {
+		return 0, 0, false
+	}
+	bounds, ok := boundedMethodResults[obj.FullName()]
+	return bounds[0], bounds[1], ok
 }
 
 func updateExplicitValues(result *rangeResult, val int64) {
