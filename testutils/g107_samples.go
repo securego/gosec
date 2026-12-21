@@ -193,4 +193,70 @@ func main() {
 	get(url)
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+// A local variable initialized to a constant string is secure even when
+// it shadows a variable declared at package scope
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+)
+
+var url = os.Getenv("tainted_url")
+
+func main() {
+	url := "http://127.0.0.1"
+	resp, err := http.Get(url)
+	if err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(resp.Status)
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// A local variable initialized to a constant string is secure even when
+// a function with the same name is declared at package scope
+package main
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func endpoint() string {
+	return "http://127.0.0.1"
+}
+
+func main() {
+	endpoint := "http://127.0.0.1"
+	resp, err := http.Get(endpoint)
+	if err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(resp.Status)
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func main() {
+	resp, err := http.Get(url)
+	if err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(resp.Status)
+}
+`, `
+// A variable declared at package scope in another file can be changed at any time
+package main
+
+var url = "https://www.google.com"
+`}, 1, gosec.NewConfig()},
 }
