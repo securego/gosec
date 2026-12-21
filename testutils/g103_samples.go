@@ -7,6 +7,17 @@ var SampleCodeG103 = []CodeSample{
 	{[]string{`
 package main
 
+import "unsafe"
+
+func main() {
+	chars := []byte("hello")
+	ptr := unsafe.Add(unsafe.Pointer(&chars[0]), 1)
+	_ = ptr
+}
+`}, 2, gosec.NewConfig()},
+	{[]string{`
+package main
+
 import (
 	"fmt"
 	"unsafe"
