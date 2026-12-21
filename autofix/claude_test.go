@@ -44,36 +44,6 @@ func TestParseAnthropicModel_AllModels(t *testing.T) {
 			expected: anthropic.ModelClaudeOpus4_6,
 		},
 		{
-			name:     "claude-sonnet-4-5",
-			input:    "claude-sonnet-4-5",
-			expected: anthropic.ModelClaudeSonnet4_5_20250929,
-		},
-		{
-			name:     "claude-sonnet-4-5-20250929",
-			input:    "claude-sonnet-4-5-20250929",
-			expected: anthropic.ModelClaudeSonnet4_5_20250929,
-		},
-		{
-			name:     "claude-opus-4-5",
-			input:    "claude-opus-4-5",
-			expected: anthropic.ModelClaudeOpus4_5_20251101,
-		},
-		{
-			name:     "claude-opus-4-5-20251101",
-			input:    "claude-opus-4-5-20251101",
-			expected: anthropic.ModelClaudeOpus4_5_20251101,
-		},
-		{
-			name:     "claude-haiku-4-5",
-			input:    "claude-haiku-4-5",
-			expected: anthropic.ModelClaudeHaiku4_5_20251001,
-		},
-		{
-			name:     "claude-haiku-4-5-20251001",
-			input:    "claude-haiku-4-5-20251001",
-			expected: anthropic.ModelClaudeHaiku4_5_20251001,
-		},
-		{
 			name:     "bare claude alias is the default",
 			input:    "claude",
 			expected: anthropic.ModelClaudeSonnet4_6,
@@ -160,12 +130,6 @@ func TestNewClaudeClient_ModelMapping(t *testing.T) {
 		{"claude-sonnet", anthropic.ModelClaudeSonnet4_6},
 		{"claude-opus-4-6", anthropic.ModelClaudeOpus4_6},
 		{"claude-opus", anthropic.ModelClaudeOpus4_6},
-		{"claude-sonnet-4-5", anthropic.ModelClaudeSonnet4_5_20250929},
-		{"claude-sonnet-4-5-20250929", anthropic.ModelClaudeSonnet4_5_20250929},
-		{"claude-opus-4-5", anthropic.ModelClaudeOpus4_5_20251101},
-		{"claude-opus-4-5-20251101", anthropic.ModelClaudeOpus4_5_20251101},
-		{"claude-haiku-4-5", anthropic.ModelClaudeHaiku4_5_20251001},
-		{"claude-haiku-4-5-20251001", anthropic.ModelClaudeHaiku4_5_20251001},
 		{"unknown-model", anthropic.ModelClaudeSonnet4_6}, // Default
 	}
 
@@ -198,9 +162,6 @@ func TestClaudeModel_Constants(t *testing.T) {
 	assert.Equal(t, anthropic.ModelClaudeOpus4_7, ModelClaudeOpus4_7)
 	assert.Equal(t, anthropic.ModelClaudeOpus4_6, ModelClaudeOpus4_6)
 	assert.Equal(t, anthropic.ModelClaudeSonnet4_6, ModelClaudeSonnet4_6)
-	assert.Equal(t, anthropic.ModelClaudeOpus4_5_20251101, ModelClaudeOpus4_5)
-	assert.Equal(t, anthropic.ModelClaudeSonnet4_5_20250929, ModelClaudeSonnet4_5)
-	assert.Equal(t, anthropic.ModelClaudeHaiku4_5_20251001, ModelClaudeHaiku4_5)
 }
 
 func TestClaudeWrapper_ImplementsInterface(t *testing.T) {
