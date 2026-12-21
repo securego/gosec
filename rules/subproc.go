@@ -66,6 +66,18 @@ func (r *subprocess) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
 		if r.isContext(n, c) && len(args) > 0 {
 			args = args[1:]
 		}
+		// Exec, ForkExec and StartProcess take the command name and argv as
+		// their first two arguments. The remaining arguments (environment,
+		// ProcAttr and similar) cannot be resolved to a constant even when
+		// they are hardcoded, so only audit the name and argv.
+		if _, fn, err := gosec.GetCallInfo(node, c); err == nil {
+			switch fn {
+			case "Exec", "ForkExec", "StartProcess":
+				if len(args) > 2 {
+					args = args[:2]
+				}
+			}
+		}
 		for i, arg := range args {
 			if ident, ok := arg.(*ast.Ident); ok {
 				obj := c.Info.ObjectOf(ident)
@@ -112,6 +124,7 @@ func NewSubproc(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	rule.Add("syscall", "Exec")
 	rule.Add("syscall", "ForkExec")
 	rule.Add("syscall", "StartProcess")
+	rule.Add("os", "StartProcess")
 	rule.Add("golang.org/x/sys/execabs", "Command")
 	rule.Add("golang.org/x/sys/execabs", "CommandContext")
 	return rule, []ast.Node{(*ast.CallExpr)(nil)}
