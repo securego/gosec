@@ -37,4 +37,32 @@ func main() {
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"log"
+	"net/http"
+	"net/http/pprof"
+)
+
+func main() {
+	_ = pprof.Handler
+	log.Fatal(http.ListenAndServe(":8080", nil))
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"log"
+	"net/http"
+	. "net/http/pprof"
+)
+
+func main() {
+	_ = Handler
+	log.Fatal(http.ListenAndServe(":8080", nil))
+}
+`}, 1, gosec.NewConfig()},
 }
