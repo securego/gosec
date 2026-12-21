@@ -267,19 +267,27 @@ func loadConfig(configFile string) (gosec.Config, error) {
 	return config, nil
 }
 
+func splitRuleIDs(raw string) []string {
+	var ids []string
+	for _, part := range strings.Split(raw, ",") {
+		if id := strings.TrimSpace(part); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 func loadRules(include, exclude string) rules.RuleList {
 	var filters []rules.RuleFilter
-	if include != "" {
+	if including := splitRuleIDs(include); len(including) > 0 {
 		logger.Printf("Including rules: %s", include)
-		including := strings.Split(include, ",")
 		filters = append(filters, rules.NewRuleFilter(false, including...))
 	} else {
 		logger.Println("Including rules: default")
 	}
 
-	if exclude != "" {
+	if excluding := splitRuleIDs(exclude); len(excluding) > 0 {
 		logger.Printf("Excluding rules: %s", exclude)
-		excluding := strings.Split(exclude, ",")
 		filters = append(filters, rules.NewRuleFilter(true, excluding...))
 	} else {
 		logger.Println("Excluding rules: default")
@@ -289,17 +297,15 @@ func loadRules(include, exclude string) rules.RuleList {
 
 func loadAnalyzers(include, exclude string) *analyzers.AnalyzerList {
 	var filters []analyzers.AnalyzerFilter
-	if include != "" {
+	if including := splitRuleIDs(include); len(including) > 0 {
 		logger.Printf("Including analyzers: %s", include)
-		including := strings.Split(include, ",")
 		filters = append(filters, analyzers.NewAnalyzerFilter(false, including...))
 	} else {
 		logger.Println("Including analyzers: default")
 	}
 
-	if exclude != "" {
+	if excluding := splitRuleIDs(exclude); len(excluding) > 0 {
 		logger.Printf("Excluding analyzers: %s", exclude)
-		excluding := strings.Split(exclude, ",")
 		filters = append(filters, analyzers.NewAnalyzerFilter(true, excluding...))
 	} else {
 		logger.Println("Excluding analyzers: default")
