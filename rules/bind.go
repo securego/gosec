@@ -28,10 +28,19 @@ import (
 // Looks for net.Listen("0.0.0.0"), net.Listen("[::]:8080") or net.Listen(":8080")
 type bindsToAllNetworkInterfaces struct {
 	callListRule
-	methodCalls gosec.CallList
+	methodCalls    gosec.CallList
+	typedAddrCalls gosec.CallList
 }
 
 func (r *bindsToAllNetworkInterfaces) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
+	// net.ListenTCP and net.ListenUDP take a typed address; a nil or
+	// unspecified IP in that address binds to all interfaces.
+	if typedCall := r.typedAddrCalls.ContainsCallExpr(n, c); typedCall != nil {
+		if len(typedCall.Args) > 1 && typedAddrBindsToAllInterfaces(typedCall.Args[1], c) {
+			return c.NewIssue(n, r.ID(), r.What, r.Severity, r.Confidence), nil
+		}
+		return nil, nil
+	}
 	callExpr := r.calls.ContainsPkgCallExpr(n, c, false)
 	if callExpr == nil {
 		// (*net.ListenConfig).Listen and ListenPacket take the address as their third argument.
@@ -59,6 +68,162 @@ func (r *bindsToAllNetworkInterfaces) Match(n ast.Node, c *gosec.Context) (*issu
 		}
 	}
 	return nil, nil
+}
+
+// typedAddrBindsToAllInterfaces reports whether the address argument of
+// net.ListenTCP or net.ListenUDP leaves the IP unspecified, so the socket
+// binds to all network interfaces. An address whose IP cannot be
+// determined statically is not reported.
+func typedAddrBindsToAllInterfaces(expr ast.Expr, c *gosec.Context) bool {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		if e.Name == "nil" {
+			return true
+		}
+		if resolved := resolveIdentExpr(e, c); resolved != nil {
+			return typedAddrBindsToAllInterfaces(resolved, c)
+		}
+	case *ast.UnaryExpr:
+		if e.Op == token.AND {
+			return typedAddrBindsToAllInterfaces(e.X, c)
+		}
+	case *ast.CompositeLit:
+		if !isTypedAddrType(e.Type, c) {
+			return false
+		}
+		for _, elt := range e.Elts {
+			kv, ok := elt.(*ast.KeyValueExpr)
+			if !ok {
+				// A positional literal lists the IP first.
+				return ipExprIsUnspecified(elt, c)
+			}
+			if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "IP" {
+				return ipExprIsUnspecified(kv.Value, c)
+			}
+		}
+		// No IP field: the IP is nil.
+		return true
+	case *ast.CallExpr:
+		if pkg, fn, err := gosec.GetCallInfo(e, c); err == nil && pkg == "net" &&
+			(fn == "ResolveTCPAddr" || fn == "ResolveUDPAddr") && len(e.Args) > 1 {
+			for _, value := range staticStringValues(e.Args[1], c) {
+				if bindsToAllInterfaces(value.value, value.partial) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// ipExprIsUnspecified reports whether an IP expression is statically
+// known to be the unspecified address: nil, net.IPv4zero, net.IPv6zero,
+// net.ParseIP with an unspecified address, or an all-zero net.IP.
+// A specific or unknown IP is not reported.
+func ipExprIsUnspecified(expr ast.Expr, c *gosec.Context) bool {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		if e.Name == "nil" {
+			return true
+		}
+		if resolved := resolveIdentExpr(e, c); resolved != nil {
+			return ipExprIsUnspecified(resolved, c)
+		}
+	case *ast.SelectorExpr:
+		if e.Sel.Name == "IPv4zero" || e.Sel.Name == "IPv6zero" {
+			if obj := c.Info.Uses[e.Sel]; obj != nil && obj.Pkg() != nil {
+				return obj.Pkg().Path() == "net"
+			}
+			if ident, ok := e.X.(*ast.Ident); ok {
+				return ident.Name == "net"
+			}
+		}
+	case *ast.CallExpr:
+		if pkg, fn, err := gosec.GetCallInfo(e, c); err == nil && pkg == "net" && fn == "ParseIP" && len(e.Args) > 0 {
+			for _, value := range staticStringValues(e.Args[0], c) {
+				if ip := net.ParseIP(value.value); ip != nil && ip.IsUnspecified() {
+					return true
+				}
+			}
+			return false
+		}
+		if isIPType(e.Fun, c) && len(e.Args) == 1 {
+			return ipExprIsUnspecified(e.Args[0], c)
+		}
+	case *ast.CompositeLit:
+		if isIPType(e.Type, c) {
+			for _, elt := range e.Elts {
+				if kv, ok := elt.(*ast.KeyValueExpr); ok {
+					elt = kv.Value
+				}
+				tv, ok := c.Info.Types[elt]
+				if !ok || tv.Value == nil || constant.Sign(tv.Value) != 0 {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func isTypedAddrType(expr ast.Expr, c *gosec.Context) bool {
+	if tv, ok := c.Info.Types[expr]; ok && tv.Type != nil {
+		name := tv.Type.String()
+		return name == "net.TCPAddr" || name == "net.UDPAddr"
+	}
+	sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
+	return ok && (sel.Sel.Name == "TCPAddr" || sel.Sel.Name == "UDPAddr")
+}
+
+func isIPType(expr ast.Expr, c *gosec.Context) bool {
+	if tv, ok := c.Info.Types[expr]; ok && tv.Type != nil {
+		name := tv.Type.String()
+		return name == "net.IP" || name == "[]byte"
+	}
+	sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "IP"
+}
+
+// resolveIdentExpr returns the expression a variable was assigned, or a
+// nil identifier for a variable declared without a value. It returns nil
+// for parameters and other variables whose value is not known here.
+func resolveIdentExpr(ident *ast.Ident, c *gosec.Context) ast.Expr {
+	obj := c.Info.Uses[ident]
+	if obj == nil {
+		obj = c.Info.Defs[ident]
+	}
+	if obj == nil {
+		return nil
+	}
+	switch decl := obj.Decl.(type) {
+	case *ast.AssignStmt:
+		for i, lhs := range decl.Lhs {
+			if id, ok := lhs.(*ast.Ident); ok && id.Name == ident.Name {
+				if len(decl.Rhs) == len(decl.Lhs) {
+					return decl.Rhs[i]
+				}
+				if len(decl.Rhs) == 1 {
+					return decl.Rhs[0]
+				}
+			}
+		}
+	case *ast.ValueSpec:
+		for i, name := range decl.Names {
+			if name.Name == ident.Name {
+				if len(decl.Values) == len(decl.Names) {
+					return decl.Values[i]
+				}
+				if len(decl.Values) == 1 {
+					return decl.Values[0]
+				}
+				if len(decl.Values) == 0 {
+					return &ast.Ident{Name: "nil"}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // bindsToAllInterfaces reports whether a listen address binds to all
@@ -151,11 +316,13 @@ func staticStringValues(expr ast.Expr, c *gosec.Context) []staticStringValue {
 // listen on all network interfaces.
 func NewBindsToAllNetworkInterfaces(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	rule := &bindsToAllNetworkInterfaces{
-		callListRule: newCallListRule(id, "Binds to all network interfaces", issue.Medium, issue.High),
-		methodCalls:  gosec.NewCallList(),
+		callListRule:   newCallListRule(id, "Binds to all network interfaces", issue.Medium, issue.High),
+		methodCalls:    gosec.NewCallList(),
+		typedAddrCalls: gosec.NewCallList(),
 	}
 	rule.Add("net", "Listen").Add("net", "ListenPacket").Add("crypto/tls", "Listen")
 	rule.methodCalls.AddAll("*net.ListenConfig", "Listen", "ListenPacket")
 	rule.methodCalls.AddAll("net.ListenConfig", "Listen", "ListenPacket")
+	rule.typedAddrCalls.AddAll("net", "ListenTCP", "ListenUDP")
 	return rule, []ast.Node{(*ast.CallExpr)(nil)}
 }
