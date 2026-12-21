@@ -118,12 +118,14 @@ func TestLiteLLMBaseURL(t *testing.T) {
 
 func TestLiteLLMClient_SendsChatCompletionToProxy(t *testing.T) {
 	proxy := &fakeLiteLLMProxy{models: []string{"gpt-4.1-mini", "claude-sonnet-4-6"}, reply: "  Use parameterized queries.  "}
-	server := newFakeLiteLLMProxy(t, proxy)
+	server := httptest.NewTLSServer(proxy.handler(t))
+	t.Cleanup(server.Close)
 
 	client, err := newLiteLLMClient(context.Background(), liteLLMConfig{
 		Model:   "litellm/claude-sonnet-4-6",
 		APIKey:  "test-proxy-key",
 		BaseURL: server.URL + "/",
+		SkipSSL: true,
 	})
 	require.NoError(t, err)
 
@@ -266,10 +268,11 @@ func TestNewLiteLLMHTTPClient_KeepsProxyEnvironment(t *testing.T) {
 // not the native Anthropic client.
 func TestGenerateSolution_LiteLLMRoutesClaudeAliasToProxy(t *testing.T) {
 	proxy := &fakeLiteLLMProxy{models: []string{"claude-sonnet-4-6"}, reply: "Validate the input."}
-	server := newFakeLiteLLMProxy(t, proxy)
+	server := httptest.NewTLSServer(proxy.handler(t))
+	t.Cleanup(server.Close)
 
 	issues := []*issue.Issue{{What: "Potential file inclusion via variable"}}
-	err := GenerateSolution("litellm/claude-sonnet-4-6", "test-proxy-key", server.URL, false, issues)
+	err := GenerateSolution("litellm/claude-sonnet-4-6", "test-proxy-key", server.URL, true, issues)
 	require.NoError(t, err)
 	assert.Equal(t, "Validate the input.", issues[0].Autofix)
 	require.Len(t, proxy.requests, 1)

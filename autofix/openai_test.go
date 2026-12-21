@@ -2,6 +2,8 @@ package autofix
 
 import (
 	"context"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -366,11 +368,32 @@ func TestNewOpenAIClient_DefaultValues(t *testing.T) {
 }
 
 func TestNewOpenAIClient_SkipSSLHonorsProxyEnv(t *testing.T) {
-	var hits atomic.Int32
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer "+"test-key", r.Header.Get("Authorization"))
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"fixed"}}]}`))
+	}))
+	defer upstream.Close()
+
+	var hits atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if !assert.Equal(t, http.MethodConnect, r.Method) {
+			return
+		}
+		upstreamConn, err := net.Dial("tcp", upstream.Listener.Addr().String())
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer upstreamConn.Close()
+		clientConn, _, err := w.(http.Hijacker).Hijack()
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer clientConn.Close()
+		_, _ = io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
+		go func() { _, _ = io.Copy(upstreamConn, clientConn) }()
+		_, _ = io.Copy(clientConn, upstreamConn)
 	}))
 	defer proxy.Close()
 
@@ -386,7 +409,7 @@ func TestNewOpenAIClient_SkipSSLHonorsProxyEnv(t *testing.T) {
 	client, err := NewOpenAIClient(OpenAIConfig{
 		APIKey:  "test-key",
 		Model:   "custom-model",
-		BaseURL: "http://upstream.invalid/v1",
+		BaseURL: upstream.URL + "/v1",
 		SkipSSL: true,
 	})
 	require.NoError(t, err)
