@@ -31,6 +31,6 @@ func NewUsingUnsafe(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	rule := &usingUnsafe{
 		callListRule: newCallListRule(id, "Use of unsafe calls should be audited", issue.Low, issue.High),
 	}
-	rule.AddAll("unsafe", "Pointer", "String", "StringData", "Slice", "SliceData")
+	rule.AddAll("unsafe", "Pointer", "Add", "String", "StringData", "Slice", "SliceData")
 	return rule, []ast.Node{(*ast.CallExpr)(nil)}
 }
