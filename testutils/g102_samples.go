@@ -4,6 +4,75 @@ import "github.com/securego/gosec/v2"
 
 // SampleCodeG102 code snippets for network binding
 var SampleCodeG102 = []CodeSample{
+	// ListenTCP and ListenUDP with an unspecified IP bind to all interfaces
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+	l1, _ := net.ListenTCP("tcp", &net.TCPAddr{Port: 8080})
+	_ = l1
+	l2, _ := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4zero, Port: 8080})
+	_ = l2
+	c1, _ := net.ListenUDP("udp", &net.UDPAddr{Port: 53})
+	_ = c1
+	l3, _ := net.ListenTCP("tcp", nil)
+	_ = l3
+}
+`}, 4, gosec.NewConfig()},
+	// Other statically unspecified IP forms for ListenTCP and ListenUDP
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+	l1, _ := net.ListenTCP("tcp", &net.TCPAddr{IP: nil, Port: 8080})
+	_ = l1
+	l2, _ := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv6zero, Port: 8080})
+	_ = l2
+	l3, _ := net.ListenTCP("tcp", &net.TCPAddr{IP: net.ParseIP("0.0.0.0"), Port: 8080})
+	_ = l3
+	l4, _ := net.ListenTCP("tcp", &net.TCPAddr{IP: net.ParseIP("::"), Port: 8080})
+	_ = l4
+	c1, _ := net.ListenUDP("udp", &net.UDPAddr{IP: net.IP{0, 0, 0, 0}, Port: 53})
+	_ = c1
+	tcpAddr, _ := net.ResolveTCPAddr("tcp", ":8080")
+	l5, _ := net.ListenTCP("tcp", tcpAddr)
+	_ = l5
+	udpAddr, _ := net.ResolveUDPAddr("udp", "0.0.0.0:53")
+	c2, _ := net.ListenUDP("udp", udpAddr)
+	_ = c2
+}
+`}, 7, gosec.NewConfig()},
+	// ListenTCP with a resolved variable holding a specific IP
+	{[]string{`
+package main
+
+import "net"
+
+func main() {
+	addr := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8080}
+	l, _ := net.ListenTCP("tcp", addr)
+	_ = l
+}
+`}, 0, gosec.NewConfig()},
+	// ListenTCP and ListenUDP with a specific or unknown IP
+	{[]string{`
+package main
+
+import "net"
+
+func run(ip net.IP, addr *net.UDPAddr) {
+	l, _ := net.ListenTCP("tcp", &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8080})
+	_ = l
+	c1, _ := net.ListenUDP("udp", &net.UDPAddr{IP: ip, Port: 53})
+	_ = c1
+	c2, _ := net.ListenUDP("udp", addr)
+	_ = c2
+}
+`}, 0, gosec.NewConfig()},
 	// Bind to all networks explicitly
 	{[]string{`
 package main
