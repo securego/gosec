@@ -123,6 +123,11 @@ var idWeaknesses = map[string]*Weakness{
 		Description: "The product uses a Pseudo-Random Number Generator (PRNG) in a security context, but the PRNG's algorithm is not cryptographically strong.",
 		Name:        "Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)",
 	},
+	"346": {
+		ID:          "346",
+		Description: "The product does not properly verify that the source of data or communication is valid.",
+		Name:        "Origin Validation Error",
+	},
 	"367": {
 		ID:          "367",
 		Description: "The software checks the state of a resource before using that resource, but the resource's state can change between the check and the use in a way that invalidates the results of the check.",
@@ -168,6 +173,11 @@ var idWeaknesses = map[string]*Weakness{
 		Description: "The software contains hard-coded credentials, such as a password or cryptographic key, which it uses for its own inbound authentication, outbound communication to external components, or encryption of internal data.",
 		Name:        "Use of Hard-coded Credentials",
 	},
+	"838": {
+		ID:          "838",
+		Description: "The product uses or specifies an encoding when generating output to a downstream component, but the specified encoding is not the same as the encoding that is expected by the downstream component.",
+		Name:        "Inappropriate Encoding for Output Context",
+	},
 	"1204": {
 		ID:          "1204",
 		Description: "The product uses a cryptographic primitive that uses an Initialization Vector (IV), but the product does not generate IVs that are sufficiently unpredictable or unique according to the expected cryptographic requirements for that primitive.",
@@ -182,6 +192,11 @@ var idWeaknesses = map[string]*Weakness{
 		ID:          "502",
 		Description: "The application deserializes untrusted data without sufficiently verifying that the resulting data will be valid.",
 		Name:        "Deserialization of Untrusted Data",
+	},
+	"601": {
+		ID:          "601",
+		Description: "The web application accepts a user-controlled input that specifies a link to an external site, and uses that link in a redirect.",
+		Name:        "URL Redirection to Untrusted Site ('Open Redirect')",
 	},
 	"614": {
 		ID:          "614",
