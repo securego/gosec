@@ -75,8 +75,12 @@ func (d *decompressionBombCheck) Match(node ast.Node, ctx *gosec.Context) (*issu
 		} else if d.readAllCalls.ContainsPkgCallExpr(n, ctx, false) != nil {
 			srcArg = 0
 		}
-		if srcArg >= 0 && len(n.Args) > srcArg && isTrackedReader(n.Args[srcArg], ctx, readerVars) {
-			return ctx.NewIssue(n, d.ID(), d.What, d.Severity, d.Confidence), nil
+		if srcArg >= 0 && len(n.Args) > srcArg {
+			src := n.Args[srcArg]
+			// The reader is held in a variable or created in the call: io.ReadAll(flate.NewReader(r)).
+			if isTrackedReader(src, ctx, readerVars) || containsReaderCall(src, ctx, d.readerCalls) {
+				return ctx.NewIssue(n, d.ID(), d.What, d.Severity, d.Confidence), nil
+			}
 		}
 	}
 
