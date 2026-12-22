@@ -3,6 +3,7 @@ package junit_test
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"io"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestJUnit(t *testing.T) {
 func TestWriteReportErrors(t *testing.T) {
 	for _, limit := range []int{0, len(xml.Header)} {
 		w := &limitedWriter{remaining: limit}
-		if err := junit.WriteReport(w, &gosec.ReportInfo{}); err != io.ErrShortWrite {
+		if err := junit.WriteReport(w, &gosec.ReportInfo{}); !errors.Is(err, io.ErrShortWrite) {
 			t.Fatalf("limit %d: got %v, want io.ErrShortWrite", limit, err)
 		}
 	}
