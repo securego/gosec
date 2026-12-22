@@ -27,6 +27,10 @@ type geminiWrapper struct {
 }
 
 func NewGeminiClient(model, apiKey string) (GenAIClient, error) {
+	return newGeminiClient(model, apiKey, "", false)
+}
+
+func newGeminiClient(model, apiKey, baseURL string, skipSSL bool) (GenAIClient, error) {
 	ctx := context.Background()
 
 	genaiModel, err := parseGeminiModel(model)
@@ -37,6 +41,11 @@ func NewGeminiClient(model, apiKey string) (GenAIClient, error) {
 	config := genai.ClientConfig{
 		APIKey:  apiKey,
 		Backend: genai.BackendUnspecified,
+		// An empty base URL keeps the SDK default, including GOOGLE_GEMINI_BASE_URL.
+		HTTPOptions: genai.HTTPOptions{BaseURL: baseURL},
+	}
+	if skipSSL {
+		config.HTTPClient = insecureHTTPClient()
 	}
 
 	client, err := genai.NewClient(ctx, &config)

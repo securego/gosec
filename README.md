@@ -425,8 +425,9 @@ line arguments:
   - For OpenAI, get your API key from
     [OpenAI Platform](https://platform.openai.com/api-keys)
 - `ai-base-url`: (optional) custom base URL for
-  OpenAI-compatible APIs (e.g., Azure OpenAI, LocalAI,
-  Ollama)
+  the selected provider, such as a gateway for Claude or
+  Gemini, or an OpenAI-compatible API (e.g., Azure OpenAI,
+  LocalAI, Ollama)
   - Atlas Cloud uses `https://api.atlascloud.ai/v1` by default,
     so `ai-base-url` is optional for the built-in `atlas`
     provider
