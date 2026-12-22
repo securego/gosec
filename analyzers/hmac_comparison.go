@@ -214,7 +214,7 @@ func runHMACComparisonAnalysis(pass *analysis.Pass) (any, error) {
 	}
 	issues := make([]*issue.Issue, 0, len(comparisons))
 	for _, pos := range comparisons {
-		issues = append(issues, newIssue(pass.Analyzer.Name, msgHMACComparison, pass.Fset, pos, issue.Medium, issue.High))
+		issues = append(issues, newIssue(pass, msgHMACComparison, pos, issue.Medium, issue.High))
 	}
 	return issues, nil
 }

@@ -131,7 +131,7 @@ func NewNoErrorCheck(id string, conf gosec.Config) (gosec.Rule, []ast.Node) {
 }
 
 func toStringSlice(values []interface{}) []string {
-	result := []string{}
+	result := make([]string, 0, len(values))
 	for _, value := range values {
 		if value, ok := value.(string); ok {
 			result = append(result, value)

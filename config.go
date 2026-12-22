@@ -71,7 +71,7 @@ func (c Config) keyToGlobalOptions(key string) GlobalOption {
 func (c Config) convertGlobals() {
 	if globals, ok := c[Globals]; ok {
 		if settings, ok := globals.(map[string]interface{}); ok {
-			validGlobals := map[GlobalOption]string{}
+			validGlobals := make(map[GlobalOption]string, len(settings))
 			for k, v := range settings {
 				validGlobals[c.keyToGlobalOptions(k)] = fmt.Sprintf("%v", v)
 			}

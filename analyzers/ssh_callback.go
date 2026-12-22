@@ -207,10 +207,8 @@ func (s *sshCallbackState) analyzeCallback(cb callbackInfo) *issue.Issue {
 	}
 
 	// Flag as vulnerable
-	return newIssue(
-		s.Pass.Analyzer.Name,
+	return newIssue(s.Pass,
 		defaultSSHCallbackIssueDescription,
-		s.Pass.Fset,
 		cb.storeInstr.Pos(),
 		issue.High,
 		issue.High,
@@ -221,7 +219,7 @@ func (s *sshCallbackState) analyzeCallback(cb callbackInfo) *issue.Issue {
 // or to package-level global variables (which can also lead to auth bypass)
 func (s *sshCallbackState) hasWritesToCapturedVars(closure *ssa.Function, mkClosure *ssa.MakeClosure) bool {
 	// Build a map of FreeVar to binding for quick lookup (if any)
-	freeVarSet := make(map[*ssa.FreeVar]ssa.Value)
+	freeVarSet := make(map[*ssa.FreeVar]ssa.Value, len(closure.FreeVars))
 
 	// If we have a MakeClosure, use its bindings
 	if mkClosure != nil {

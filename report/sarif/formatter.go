@@ -17,23 +17,27 @@ import (
 func GenerateReport(rootPaths []string, data *gosec.ReportInfo) (*Report, error) {
 	rules := []*ReportingDescriptor{}
 
-	results := []*Result{}
+	results := make([]*Result, 0, len(data.Issues))
 	cweTaxa := []*ReportingDescriptor{}
-	weaknesses := map[string]*cwe.Weakness{}
+	taxaByID := make(map[string]*ReportingDescriptor)
+	ruleIndexes := make(map[string]int)
 
 	for _, issue := range data.Issues {
+		var taxon *ReportingDescriptor
 		if issue.Cwe != nil {
-			_, ok := weaknesses[issue.Cwe.ID]
-			if !ok {
-				weakness := cwe.Get(issue.Cwe.ID)
-				weaknesses[issue.Cwe.ID] = weakness
-				cweTaxon := parseSarifTaxon(weakness)
-				cweTaxa = append(cweTaxa, cweTaxon)
+			taxon = taxaByID[issue.Cwe.ID]
+			if taxon == nil {
+				taxon = parseSarifTaxon(cwe.Get(issue.Cwe.ID))
+				taxaByID[issue.Cwe.ID] = taxon
+				cweTaxa = append(cweTaxa, taxon)
 			}
 		}
 
-		rule := parseSarifRule(issue)
-		rules, _ = addRuleInOrder(rules, rule)
+		// Keep the first description for each rule; each result has its own message.
+		if _, seen := ruleIndexes[issue.RuleID]; !seen {
+			ruleIndexes[issue.RuleID] = len(rules)
+			rules = append(rules, parseSarifRule(issue, taxon))
+		}
 
 		location, err := parseSarifLocation(issue, rootPaths)
 		if err != nil {
@@ -52,9 +56,8 @@ func GenerateReport(rootPaths []string, data *gosec.ReportInfo) (*Report, error)
 		results = append(results, result)
 	}
 
-	// Indexes are assigned once the rule list is final: inserting a rule shifts the
-	// position of every rule after it, so an index taken during the loop above goes stale.
-	ruleIndexes := make(map[string]int, len(rules))
+	// Rebuild the indexes after sorting without reordering the results.
+	sort.Slice(rules, func(i, j int) bool { return rules[i].ID < rules[j].ID })
 	for i, rule := range rules {
 		ruleIndexes[rule.ID] = i
 	}
@@ -76,34 +79,14 @@ func GenerateReport(rootPaths []string, data *gosec.ReportInfo) (*Report, error)
 		WithRuns(run), nil
 }
 
-// addRuleInOrder inserts a rule into the rules slice keeping the rules IDs order, it returns the new rules
-// slice and the position where the rule was inserted
-func addRuleInOrder(rules []*ReportingDescriptor, rule *ReportingDescriptor) ([]*ReportingDescriptor, int) {
-	position := len(rules)
-	for i, r := range rules {
-		if r.ID < rule.ID {
-			continue
-		}
-		if r.ID == rule.ID {
-			return rules, i
-		}
-		position = i
-		break
-	}
-	rules = append(rules, nil)
-	copy(rules[position+1:], rules[position:])
-	rules[position] = rule
-	return rules, position
-}
-
 // parseSarifRule return SARIF rule field struct
-func parseSarifRule(i *issue.Issue) *ReportingDescriptor {
+func parseSarifRule(i *issue.Issue, taxon *ReportingDescriptor) *ReportingDescriptor {
 	cwe := issue.GetCweByRule(i.RuleID)
 	name := i.RuleID
 	if cwe != nil {
 		name = cwe.Name
 	}
-	relationship := buildSarifReportingDescriptorRelationship(i.Cwe)
+	relationship := buildSarifReportingDescriptorRelationship(taxon)
 	rule := &ReportingDescriptor{
 		ID:               i.RuleID,
 		Name:             name,
@@ -125,14 +108,14 @@ func parseSarifRule(i *issue.Issue) *ReportingDescriptor {
 	return rule
 }
 
-func buildSarifReportingDescriptorRelationship(weakness *cwe.Weakness) *ReportingDescriptorRelationship {
-	if weakness == nil {
+func buildSarifReportingDescriptorRelationship(taxon *ReportingDescriptor) *ReportingDescriptorRelationship {
+	if taxon == nil {
 		return nil
 	}
 	return &ReportingDescriptorRelationship{
 		Target: &ReportingDescriptorReference{
-			ID:            weakness.ID,
-			GUID:          uuid3(weakness.SprintID()),
+			ID:            taxon.ID,
+			GUID:          taxon.GUID,
 			ToolComponent: NewToolComponentReference(cwe.Acronym),
 		},
 		Kinds: []string{"superset"},
@@ -211,14 +194,15 @@ func parseSarifArtifactLocation(i *issue.Issue, rootPaths []string) *ArtifactLoc
 }
 
 func parseSarifRegion(i *issue.Issue) (*Region, error) {
-	lines := strings.Split(i.Line, "-")
-	startLine, err := strconv.Atoi(lines[0])
+	start, rest, hasEnd := strings.Cut(i.Line, "-")
+	startLine, err := strconv.Atoi(start)
 	if err != nil {
 		return nil, err
 	}
 	endLine := startLine
-	if len(lines) > 1 {
-		endLine, err = strconv.Atoi(lines[1])
+	if hasEnd {
+		end, _, _ := strings.Cut(rest, "-")
+		endLine, err = strconv.Atoi(end)
 		if err != nil {
 			return nil, err
 		}
@@ -229,9 +213,8 @@ func parseSarifRegion(i *issue.Issue) (*Region, error) {
 	}
 	var code string
 	line := startLine
-	codeLines := strings.Split(i.Code, "\n")
-	for _, codeLine := range codeLines {
-		lineStart := fmt.Sprintf("%d:", line)
+	lineStart := strconv.Itoa(line) + ":"
+	for codeLine := range strings.SplitSeq(i.Code, "\n") {
 		if strings.HasPrefix(codeLine, lineStart) {
 			code += strings.TrimSpace(
 				strings.TrimPrefix(codeLine, lineStart))
@@ -242,6 +225,7 @@ func parseSarifRegion(i *issue.Issue) (*Region, error) {
 			if line > endLine {
 				break
 			}
+			lineStart = strconv.Itoa(line) + ":"
 		}
 	}
 	snippet := NewArtifactContent(code)
@@ -262,7 +246,10 @@ func getSarifLevel(s string) Level {
 }
 
 func buildSarifSuppressions(suppressions []issue.SuppressionInfo) []*Suppression {
-	var sarifSuppressionList []*Suppression
+	if len(suppressions) == 0 {
+		return nil
+	}
+	sarifSuppressionList := make([]*Suppression, 0, len(suppressions))
 	for _, s := range suppressions {
 		sarifSuppressionList = append(sarifSuppressionList, NewSuppression(s.Kind, s.Justification))
 	}

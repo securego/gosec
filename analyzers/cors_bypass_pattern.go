@@ -106,7 +106,7 @@ func addG121Issue(issues map[token.Pos]*issue.Issue, pass *analysis.Pass, pos to
 	if _, exists := issues[pos]; exists {
 		return
 	}
-	issues[pos] = newIssue(pass.Analyzer.Name, what, pass.Fset, pos, severity, confidence)
+	issues[pos] = newIssue(pass, what, pos, severity, confidence)
 }
 
 func findHTTPRequestSource(fn *ssa.Function) ssa.Value {

@@ -325,7 +325,7 @@ var _ = Describe("Sarif Formatter", func() {
 					Line:       "69-70",
 					Col:        "14",
 					RuleID:     rule,
-					What:       "test",
+					What:       "another finding",
 					Confidence: issue.High,
 					Severity:   issue.High,
 					Cwe:        cwe,
@@ -343,15 +343,16 @@ var _ = Describe("Sarif Formatter", func() {
 			sarifReport, err := sarif.GenerateReport([]string{}, reportInfo)
 
 			Expect(err).ShouldNot(HaveOccurred())
-			resultRuleIndexes := map[string]int{}
-			for _, result := range sarifReport.Runs[0].Results {
-				resultRuleIndexes[result.RuleID] = result.RuleIndex
+			run := sarifReport.Runs[0]
+			Expect(run.Tool.Driver.Rules).To(HaveLen(len(rules)))
+			Expect(run.Results).To(HaveLen(len(issues)))
+			for i, result := range run.Results {
+				Expect(result.RuleID).To(Equal(issues[i].RuleID))
+				Expect(result.Message.Text).To(Equal(issues[i].What))
+				rule := run.Tool.Driver.Rules[result.RuleIndex]
+				Expect(rule.ID).To(Equal(result.RuleID))
+				Expect(rule.ShortDescription.Text).To(Equal("test"))
 			}
-			driverRuleIndexes := map[string]int{}
-			for ruleIndex, rule := range sarifReport.Runs[0].Tool.Driver.Rules {
-				driverRuleIndexes[rule.ID] = ruleIndex
-			}
-			Expect(resultRuleIndexes).Should(Equal(driverRuleIndexes))
 			Expect(validateSarifSchema(sarifReport)).To(Succeed())
 		})
 

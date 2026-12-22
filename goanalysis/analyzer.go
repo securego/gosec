@@ -172,9 +172,8 @@ func buildFilters[T any](include, exclude string, newFilter func(bool, ...string
 
 // parseRuleIDs parses a comma-separated list of rule IDs
 func parseRuleIDs(s string) []string {
-	parts := strings.Split(s, ",")
-	ids := make([]string, 0, len(parts))
-	for _, p := range parts {
+	ids := make([]string, 0, strings.Count(s, ",")+1)
+	for p := range strings.SplitSeq(s, ",") {
 		if id := strings.TrimSpace(p); id != "" {
 			ids = append(ids, id)
 		}

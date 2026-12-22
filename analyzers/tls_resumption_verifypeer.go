@@ -289,7 +289,7 @@ func (s *tlsResumptionState) addIssue(pos token.Pos) {
 		return
 	}
 
-	s.issuesByPos[pos] = newIssue(s.Pass.Analyzer.Name, msgTLSResumptionVerifyPeerBypass, s.Pass.Fset, pos, issue.High, issue.High)
+	s.issuesByPos[pos] = newIssue(s.Pass, msgTLSResumptionVerifyPeerBypass, pos, issue.High, issue.High)
 }
 
 func tlsConfigRoot(v ssa.Value, depth int) ssa.Value {

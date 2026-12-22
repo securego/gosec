@@ -397,7 +397,7 @@ func GetPkgRelativePath(path string) (string, error) {
 		abspath = filepath.Dir(abspath)
 	}
 	for _, base := range Gopath() {
-		projectRoot := filepath.FromSlash(fmt.Sprintf("%s/src/", base))
+		projectRoot := filepath.FromSlash(base + "/src/")
 		if strings.HasPrefix(abspath, projectRoot) {
 			return strings.TrimPrefix(abspath, projectRoot), nil
 		}
@@ -534,7 +534,7 @@ func PackagePaths(root string, excludes []*regexp.Regexp) ([]string, error) {
 		return []string{}, err
 	}
 
-	result := []string{}
+	result := make([]string, 0, len(paths))
 	for path := range paths {
 		result = append(result, path)
 	}
@@ -556,7 +556,10 @@ func isExcluded(str string, excludes []*regexp.Regexp) bool {
 
 // ExcludedDirsRegExp builds the regexps for a list of excluded dirs provided as strings
 func ExcludedDirsRegExp(excludedDirs []string) []*regexp.Regexp {
-	var exps []*regexp.Regexp
+	if len(excludedDirs) == 0 {
+		return nil
+	}
+	exps := make([]*regexp.Regexp, 0, len(excludedDirs))
 	for _, excludedDir := range excludedDirs {
 		str := fmt.Sprintf(`([\\/])?%s([\\/])?`, strings.ReplaceAll(filepath.ToSlash(excludedDir), "/", `\/`))
 		r := regexp.MustCompile(str)
