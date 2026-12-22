@@ -862,8 +862,8 @@ var _ = Describe("Taint Analysis", func() {
 
 	Context("Performance and scalability", func() {
 		It("should handle configuration with many sources", func() {
-			sources := []taint.Source{}
-			for i := 0; i < 100; i++ {
+			sources := make([]taint.Source, 0, 100)
+			for i := range 100 {
 				sources = append(sources, taint.Source{
 					Package: "test/package",
 					Name:    "Source" + string(rune(i)),
@@ -880,8 +880,8 @@ var _ = Describe("Taint Analysis", func() {
 		})
 
 		It("should handle configuration with many sinks", func() {
-			sinks := []taint.Sink{}
-			for i := 0; i < 100; i++ {
+			sinks := make([]taint.Sink, 0, 100)
+			for i := range 100 {
 				sinks = append(sinks, taint.Sink{
 					Package: "test/package",
 					Method:  "Sink" + string(rune(i)),
@@ -897,8 +897,8 @@ var _ = Describe("Taint Analysis", func() {
 		})
 
 		It("should handle configuration with many sanitizers", func() {
-			sanitizers := []taint.Sanitizer{}
-			for i := 0; i < 100; i++ {
+			sanitizers := make([]taint.Sanitizer, 0, 100)
+			for i := range 100 {
 				sanitizers = append(sanitizers, taint.Sanitizer{
 					Package: "test/package",
 					Method:  "Sanitizer" + string(rune(i)),
