@@ -20,9 +20,7 @@ import (
 	"go/token"
 	"go/types"
 	"math"
-	"os"
 	"slices"
-	"strconv"
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
@@ -197,58 +195,12 @@ func BuildDefaultAnalyzers() []*analysis.Analyzer {
 	}
 }
 
-// newIssue creates a new gosec issue
-func newIssue(analyzerID string, desc string, fileSet *token.FileSet,
-	pos token.Pos, severity, confidence issue.Score,
-) *issue.Issue {
-	file := fileSet.File(pos)
-	// This can occur when there is a compilation issue into the code.
-	if file == nil {
-		return &issue.Issue{}
+func newIssue(pass *analysis.Pass, desc string, pos token.Pos, severity, confidence issue.Score) *issue.Issue {
+	var snippets *issue.SnippetCache
+	if result, err := ssautil.GetSSAResult(pass); err == nil && result != nil {
+		snippets = &result.Snippets
 	}
-	// Position applies //line directives, so code cgo or a generator rewrote is reported at the
-	// line of the file it came from, as go vet reports it.
-	position := file.Position(pos)
-	if position.Filename == "" {
-		position.Filename = file.Name()
-	}
-	line := position.Line
-	col := position.Column
-
-	return &issue.Issue{
-		RuleID:     analyzerID,
-		File:       position.Filename,
-		Line:       strconv.Itoa(line),
-		Col:        strconv.Itoa(col),
-		Severity:   severity,
-		Confidence: confidence,
-		What:       desc,
-		Cwe:        issue.GetCweByRule(analyzerID),
-		Code:       issueCodeSnippet(fileSet, pos),
-	}
-}
-
-func issueCodeSnippet(fileSet *token.FileSet, pos token.Pos) string {
-	file := fileSet.File(pos)
-
-	// The snippet comes from the file that was parsed, at its own lines, never from the file a //line
-	// directive names: a directive is part of the scanned code and can name any path.
-	start := int64(file.Line(pos))
-	if start-issue.SnippetOffset > 0 {
-		start = start - issue.SnippetOffset
-	}
-	end := int64(file.Line(pos))
-	end = end + issue.SnippetOffset
-
-	var code string
-	if file, err := os.Open(file.Name()); err == nil {
-		defer file.Close() // #nosec
-		code, err = issue.CodeSnippet(file, start, end)
-		if err != nil {
-			return err.Error()
-		}
-	}
-	return code
+	return snippets.At(pass.Analyzer.Name, desc, pass.Fset, pos, severity, confidence)
 }
 
 // GetIntTypeInfo extracts properties of an integer type.

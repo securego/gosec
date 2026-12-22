@@ -353,15 +353,15 @@ func (s *analysisState) raiseIssue(val ssa.Value, issueDescription string, fromI
 		return s.raiseIssue(v.X, issueDescription, fromInstr)
 	case *ssa.Const:
 		issueDescription += " by passing hardcoded constant"
-		allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+		allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 	case *ssa.Global:
 		issueDescription += " by passing hardcoded global"
-		allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+		allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 	case *ssa.Alloc:
 		switch v.Comment {
 		case "slicelit":
 			issueDescription += " by passing hardcoded slice literal"
-			allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+			allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 		case "makeslice":
 			res := s.analyzeUsage(v)
 			foundHard := res&statusHard != 0
@@ -370,19 +370,19 @@ func (s *analysisState) raiseIssue(val ssa.Value, issueDescription string, fromI
 					return nil, nil
 				}
 				issueDescription += " by passing a buffer from make modified with hardcoded values"
-				allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+				allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 			} else {
 				if s.allTaintedEventsCovered(v, fromInstr) {
 					return nil, nil
 				}
 				issueDescription += " by passing a zeroed buffer from make"
-				allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+				allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 			}
 		case "complit":
 			// An array literal stores its elements one by one.
 			if s.analyzeUsage(v)&statusHard != 0 {
 				issueDescription += " by passing hardcoded array literal"
-				allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+				allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 			}
 		default:
 			// An array that is not assigned as a whole before the use holds
@@ -397,7 +397,7 @@ func (s *analysisState) raiseIssue(val ssa.Value, issueDescription string, fromI
 				} else {
 					issueDescription += " by passing a zeroed array"
 				}
-				allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+				allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 				break
 			}
 			// Ensure we trace the specific Store that tainted this Alloc
@@ -419,15 +419,15 @@ func (s *analysisState) raiseIssue(val ssa.Value, issueDescription string, fromI
 		foundHard := res&statusHard != 0
 		if foundHard {
 			issueDescription += " by passing a buffer from make modified with hardcoded values"
-			allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+			allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 		} else if !foundDyn {
 			issueDescription += " by passing a zeroed buffer from make"
-			allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+			allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 		}
 	case *ssa.Call:
 		if s.isHardcoded(v) {
 			issueDescription += " by passing a value from function which returns hardcoded value"
-			allIssues = append(allIssues, newIssue(s.Pass.Analyzer.Name, issueDescription, s.Pass.Fset, fromInstr.Pos(), issue.High, issue.High))
+			allIssues = append(allIssues, newIssue(s.Pass, issueDescription, fromInstr.Pos(), issue.High, issue.High))
 		}
 	case *ssa.Parameter:
 		if v.Parent() != nil {

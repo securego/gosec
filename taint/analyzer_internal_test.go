@@ -72,7 +72,7 @@ func TestNewIssuePopulatesFields(t *testing.T) {
 		t.Fatalf("failed to parse source: %v", err)
 	}
 
-	iss := newIssue("T001", "taint finding", fset, parsed.Package, issue.High, issue.High)
+	iss := new(issue.SnippetCache).At("T001", "taint finding", fset, parsed.Package, issue.High, issue.High)
 	if iss.RuleID != "T001" {
 		t.Fatalf("unexpected rule id: %s", iss.RuleID)
 	}
@@ -140,7 +140,7 @@ func TestIssueCodeSnippetReadsSource(t *testing.T) {
 		t.Fatalf("failed to parse source: %v", err)
 	}
 
-	snippet := issueCodeSnippet(fset, parsed.Package)
+	snippet := new(issue.SnippetCache).At("T001", "desc", fset, parsed.Package, issue.High, issue.High).Code
 	if snippet == "" {
 		t.Fatalf("expected non-empty snippet")
 	}
@@ -235,7 +235,7 @@ func TestIsContextTypeRejectsNonContextTypes(t *testing.T) {
 func TestNewIssueReturnsEmptyWhenPositionCannotBeResolved(t *testing.T) {
 	t.Parallel()
 
-	iss := newIssue("T001", "desc", token.NewFileSet(), token.NoPos, issue.High, issue.High)
+	iss := new(issue.SnippetCache).At("T001", "desc", token.NewFileSet(), token.NoPos, issue.High, issue.High)
 	if iss.RuleID != "" || iss.File != "" {
 		t.Fatalf("expected empty issue for unresolved position, got %+v", iss)
 	}
