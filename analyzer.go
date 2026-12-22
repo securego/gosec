@@ -126,6 +126,12 @@ func (i ignores) get(file string, line string) map[string][]issue.SuppressionInf
 	return suppressions
 }
 
+func (i ignores) merge(other ignores) {
+	for file, entries := range other {
+		i[file] = append(i[file], entries...)
+	}
+}
+
 // The Context is populated with data parsed from the source code as it is scanned.
 // It is passed through to all rule functions as they are called. Rules may use
 // this data in conjunction with the encountered AST node.
@@ -489,7 +495,7 @@ func (gosec *Analyzer) CheckRules(pkg *packages.Package) {
 	if gosec.context.Ignores == nil {
 		gosec.context.Ignores = newIgnores()
 	}
-	maps.Copy(gosec.context.Ignores, ignores)
+	gosec.context.Ignores.merge(ignores)
 }
 
 // checkRules runs analysis on the given package (Stateless API).
@@ -532,17 +538,21 @@ func (gosec *Analyzer) checkRules(pkg *packages.Package) ([]*issue.Issue, *Metri
 			continue
 		}
 		checkedFile := fp.Name()
-		// Skip the no-Go file from analysis (e.g. a Cgo files is expanded in 3 different files
-		// stored in the cache which do not need to by analyzed)
-		if filepath.Ext(checkedFile) != ".go" {
+		// Skip non-Go files from AST rule analysis (e.g. a cgo file is expanded in 3 different
+		// files stored in the cache). Still collect nosec directives from them so SSA analyzers
+		// honor suppressions mapped via //line directives.
+		isGoFile := filepath.Ext(checkedFile) == ".go"
+		if !isGoFile && len(file.Comments) == 0 {
 			continue
 		}
-		if gosec.excludeGenerated && ast.IsGenerated(file) {
+		if isGoFile && gosec.excludeGenerated && ast.IsGenerated(file) {
 			gosec.logger.Println("Ignoring generated file:", checkedFile)
 			continue
 		}
 
-		gosec.logger.Println("Checking file:", checkedFile)
+		if isGoFile {
+			gosec.logger.Println("Checking file:", checkedFile)
+		}
 		ctx := &Context{
 			FileSet:      pkg.Fset,
 			Config:       gosec.config,
@@ -558,15 +568,17 @@ func (gosec *Analyzer) checkRules(pkg *packages.Package) ([]*issue.Issue, *Metri
 
 		visitor.context = ctx
 		visitor.updateIgnores()
-		if len(visitor.activeRuleset().Rules) > 0 {
-			ast.Walk(visitor, file)
+		if isGoFile {
+			if len(visitor.activeRuleset().Rules) > 0 {
+				ast.Walk(visitor, file)
+			}
+			stats.NumFiles++
+			stats.NumLines += pkg.Fset.File(file.Pos()).LineCount()
 		}
-		stats.NumFiles++
-		stats.NumLines += pkg.Fset.File(file.Pos()).LineCount()
 
 		// Collect ignores
 		if ctx.Ignores != nil {
-			maps.Copy(allIgnores, ctx.Ignores)
+			allIgnores.merge(ctx.Ignores)
 		}
 	}
 
@@ -933,6 +945,14 @@ func (v *astVisitor) updateIgnores() {
 	}
 }
 
+// adjustedFilename returns the file name that issue.New reports for pos, with //line directives applied.
+func adjustedFilename(file *token.File, pos token.Pos) string {
+	if name := file.Position(pos).Filename; name != "" {
+		return name
+	}
+	return file.Name()
+}
+
 // updateIgnoredRulesForNode parses comments for a specific node and updates ignored rules.
 func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
 	ignoredRules, group := v.ignore(n)
@@ -962,7 +982,7 @@ func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
 			line = fmt.Sprintf("%d-%d", startLine, endLine)
 		}
 		v.context.Ignores.add(
-			v.context.FileSet.File(startPos).Name(),
+			adjustedFilename(v.context.FileSet.File(startPos), startPos),
 			line,
 			ignoredRules,
 		)
@@ -1069,7 +1089,7 @@ func (v *astVisitor) reportInvalidDirective(group *ast.CommentGroup, reason stri
 		return
 	}
 	pos := tokFile.Position(group.Pos())
-	v.gosec.appendErrorAt(tokFile.Name(), pos.Line, pos.Column,
+	v.gosec.appendErrorAt(adjustedFilename(tokFile, group.Pos()), pos.Line, pos.Column,
 		fmt.Errorf("invalid nosec directive: %s", reason))
 }
 
