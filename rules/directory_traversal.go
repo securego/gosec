@@ -14,8 +14,7 @@ type traversal struct {
 }
 
 func (r *traversal) Match(n ast.Node, ctx *gosec.Context) (*issue.Issue, error) {
-	switch node := n.(type) {
-	case *ast.CallExpr:
+	if node, ok := n.(*ast.CallExpr); ok {
 		return r.matchCallExpr(node, ctx)
 	}
 	return nil, nil
@@ -41,7 +40,7 @@ func (r *traversal) matchCallExpr(assign *ast.CallExpr, ctx *gosec.Context) (*is
 func NewDirectoryTraversal(id string, conf gosec.Config) (gosec.Rule, []ast.Node) {
 	pattern := `http\.Dir\("\/"\)|http\.Dir\('\/'\)`
 	if val, ok := conf[id]; ok {
-		conf := val.(map[string]interface{})
+		conf := val.(map[string]any)
 		if configPattern, ok := conf["pattern"]; ok {
 			if cfgPattern, ok := configPattern.(string); ok {
 				pattern = cfgPattern

@@ -31,7 +31,7 @@ func returnsError(callExpr *ast.CallExpr, ctx *gosec.Context) int {
 	if tv := ctx.Info.TypeOf(callExpr); tv != nil {
 		switch t := tv.(type) {
 		case *types.Tuple:
-			for pos := 0; pos < t.Len(); pos++ {
+			for pos := range t.Len() {
 				variable := t.At(pos)
 				if variable != nil && variable.Type().String() == "error" {
 					return pos
@@ -115,9 +115,9 @@ func NewNoErrorCheck(id string, conf gosec.Config) (gosec.Rule, []ast.Node) {
 	whitelist.Add("rand", "Read")
 
 	if configured, ok := conf[id]; ok {
-		if whitelisted, ok := configured.(map[string]interface{}); ok {
+		if whitelisted, ok := configured.(map[string]any); ok {
 			for pkg, funcs := range whitelisted {
-				if funcs, ok := funcs.([]interface{}); ok {
+				if funcs, ok := funcs.([]any); ok {
 					whitelist.AddAll(pkg, toStringSlice(funcs)...)
 				}
 			}
@@ -130,8 +130,8 @@ func NewNoErrorCheck(id string, conf gosec.Config) (gosec.Rule, []ast.Node) {
 	}, []ast.Node{(*ast.AssignStmt)(nil), (*ast.ExprStmt)(nil)}
 }
 
-func toStringSlice(values []interface{}) []string {
-	result := []string{}
+func toStringSlice(values []any) []string {
+	result := make([]string, 0, len(values))
 	for _, value := range values {
 		if value, ok := value.(string); ok {
 			result = append(result, value)

@@ -15,11 +15,11 @@
 package rules
 
 import (
-	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
+	"strconv"
 
 	"github.com/securego/gosec/v2"
 	"github.com/securego/gosec/v2/issue"
@@ -113,7 +113,7 @@ func assignedAfterDecl(ident *ast.Ident, c *gosec.Context) bool {
 func NewWeakKeyStrength(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	bits := 2048
 	rule := &weakKeyStrength{
-		callListRule:    newCallListRule(id, fmt.Sprintf("RSA keys should be at least %d bits", bits), issue.Medium, issue.High),
+		callListRule:    newCallListRule(id, "RSA keys should be at least "+strconv.Itoa(bits)+" bits", issue.Medium, issue.High),
 		multiPrimeCalls: gosec.NewCallList(),
 		bits:            bits,
 	}

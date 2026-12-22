@@ -28,7 +28,7 @@ var _ = Describe("NewOsCreatePerms", func() {
 
 	It("should create rule with custom permissions from config", func() {
 		config := gosec.NewConfig()
-		config["G306"] = map[string]interface{}{
+		config["G306"] = map[string]any{
 			"mode": "0600",
 		}
 		rule, nodes := NewOsCreatePerms("G306", config)

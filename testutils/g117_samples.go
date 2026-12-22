@@ -186,7 +186,7 @@ func main() {
 }
 `}, 1, func() gosec.Config {
 		cfg := gosec.NewConfig()
-		cfg.Set("G117", map[string]interface{}{
+		cfg.Set("G117", map[string]any{
 			"pattern": "(?i)custom[_-]?secret",
 		})
 		return cfg
