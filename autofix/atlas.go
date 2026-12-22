@@ -47,8 +47,7 @@ func parseAtlasModel(model string) string {
 	}
 
 	for _, prefix := range []string{"atlas/", "atlas:"} {
-		if strings.HasPrefix(model, prefix) {
-			trimmed := strings.TrimPrefix(model, prefix)
+		if trimmed, ok := strings.CutPrefix(model, prefix); ok {
 			if trimmed != "" {
 				return trimmed
 			}
@@ -56,8 +55,7 @@ func parseAtlasModel(model string) string {
 		}
 	}
 
-	if strings.HasPrefix(model, "atlas-") {
-		trimmed := strings.TrimPrefix(model, "atlas-")
+	if trimmed, ok := strings.CutPrefix(model, "atlas-"); ok {
 		if trimmed != "" {
 			return trimmed
 		}

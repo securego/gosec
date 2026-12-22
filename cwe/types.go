@@ -2,7 +2,6 @@ package cwe
 
 import (
 	"encoding/json"
-	"fmt"
 )
 
 // Weakness defines a CWE weakness based on http://cwe.mitre.org/data/xsd/cwe_schema_v6.4.xsd
@@ -14,7 +13,7 @@ type Weakness struct {
 
 // SprintURL format the CWE URL
 func (w *Weakness) SprintURL() string {
-	return fmt.Sprintf("https://cwe.mitre.org/data/definitions/%s.html", w.ID)
+	return "https://cwe.mitre.org/data/definitions/" + w.ID + ".html"
 }
 
 // SprintID format the CWE ID
@@ -23,7 +22,7 @@ func (w *Weakness) SprintID() string {
 	if w != nil {
 		id = w.ID
 	}
-	return fmt.Sprintf("%s-%s", Acronym, id)
+	return Acronym + "-" + id
 }
 
 // MarshalJSON print only id and URL
