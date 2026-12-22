@@ -386,5 +386,32 @@ var _ = Describe("Sarif Formatter", func() {
 			Expect(artifactURI(sibling, []string{"/home/src/project", "/home/src/project2"})).To(Equal("test.go"))
 			Expect(artifactURI(sibling, []string{"/home/src/project2", "/home/src/project"})).To(Equal("test.go"))
 		})
+
+		It("sarif formatted report should normalize Windows path separators", func() {
+			buildReportInfo := func(file string) *gosec.ReportInfo {
+				return gosec.NewReportInfo([]*issue.Issue{
+					{
+						Severity:   2,
+						Confidence: 0,
+						RuleID:     "G101",
+						What:       "test",
+						File:       file,
+						Code:       "1: testcode",
+						Line:       "1",
+						Col:        "1",
+					},
+				}, &gosec.Metrics{}, map[string][]gosec.Error{}).WithVersion("v2.7.0")
+			}
+			artifactURI := func(file string, rootPaths []string) string {
+				sarifReport, err := sarif.GenerateReport(rootPaths, buildReportInfo(file))
+				Expect(err).ShouldNot(HaveOccurred())
+				return sarifReport.Runs[0].Results[0].Locations[0].PhysicalLocation.ArtifactLocation.URI
+			}
+
+			Expect(artifactURI(`C:\src\project\sub\test.go`, []string{`C:\src\project`})).To(Equal("sub/test.go"))
+			Expect(artifactURI(`C:\src\project\sub\test.go`, []string{`C:\src\project\`, `C:\src\project\sub\`})).To(Equal("test.go"))
+			Expect(artifactURI(`C:\src\project2\test.go`, []string{`C:\src\project`, `C:\src\project2`})).To(Equal("test.go"))
+			Expect(artifactURI(`C:\test.go`, []string{`C:\`})).To(Equal("test.go"))
+		})
 	})
 })
