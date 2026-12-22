@@ -602,8 +602,8 @@ func run() int {
 		metrics.NumFound = trueIssues
 	}
 
-	// Exit quietly if nothing was found
-	if len(issues) == 0 && *flagQuiet {
+	// Exit quietly if nothing was found and there were no errors
+	if len(issues) == 0 && len(errors) == 0 && *flagQuiet {
 		return exitSuccess
 	}
 
