@@ -197,12 +197,14 @@ func parseSarifArtifactLocation(i *issue.Issue, rootPaths []string) *ArtifactLoc
 	var filePath string
 	// Select the most specific root path which actually contains the file, so that the
 	// emitted path does not depend on the order the root paths were given on the command line.
+	// Normalize separators so Windows paths match and emitted URIs use forward slashes.
+	file := strings.ReplaceAll(i.File, "\\", "/")
 	longest := -1
 	for _, rootPath := range rootPaths {
-		root := strings.TrimSuffix(rootPath, "/")
-		if len(root) > longest && strings.HasPrefix(i.File, root+"/") {
+		root := strings.TrimSuffix(strings.ReplaceAll(rootPath, "\\", "/"), "/")
+		if len(root) > longest && strings.HasPrefix(file, root+"/") {
 			longest = len(root)
-			filePath = i.File[len(root)+1:]
+			filePath = file[len(root)+1:]
 		}
 	}
 	return NewArtifactLocation(filePath)
