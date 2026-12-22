@@ -2226,4 +2226,56 @@ import "math/bits"
 func scaled(x uint64) uint8   { return uint8(bits.Len64(x) * 8) }
 func reversed(x uint64) uint8 { return uint8(bits.Reverse64(x)) }
 	`}, 2, gosec.NewConfig()},
+	// time.Time getters return values in a small documented range.
+	{[]string{`
+package main
+
+import "time"
+
+func fields(t time.Time) (uint8, uint8, uint8, uint8, uint8, uint8, uint16, int32) {
+	return uint8(t.Hour()), uint8(t.Minute()), uint8(t.Second()),
+		uint8(t.Month() - 1), uint8(t.Day() - 1), uint8(t.Weekday()),
+		uint16(t.YearDay() - 1), int32(t.Nanosecond())
+}
+
+func dosTime(t time.Time) uint16 {
+	return uint16(t.Second()/2 + t.Minute()<<5 + t.Hour()<<11)
+}
+	`}, 0, gosec.NewConfig()},
+	// netip.Addr.BitLen returns 0, 32 or 128.
+	{[]string{`
+package main
+
+import "net/netip"
+
+func addrLen(ip netip.Addr) uint8 { return uint8(ip.BitLen()) }
+	`}, 0, gosec.NewConfig()},
+	// Negative: the type is too small for the range, arithmetic leaves the
+	// range, or the result has no small range (Prefix.Bits can return -1).
+	{[]string{`
+package main
+
+import (
+	"net/netip"
+	"time"
+)
+
+const utcOffset = -5
+
+func tooSmall(t time.Time, ip netip.Addr) (uint8, uint16, int8) {
+	return uint8(t.YearDay()), uint16(t.Nanosecond()), int8(ip.BitLen())
+}
+
+func arithmetic(t time.Time) (uint8, uint8) {
+	return uint8(t.Hour() * 20), uint8(t.Hour() + utcOffset)
+}
+
+type shift struct{ time.Time }
+
+func (shift) Hour() int { return 300 }
+
+func unbounded(t time.Time, p netip.Prefix, s shift) (uint8, uint8, uint8) {
+	return uint8(t.Year()), uint8(p.Bits()), uint8(s.Hour())
+}
+	`}, 8, gosec.NewConfig()},
 }
