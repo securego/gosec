@@ -384,7 +384,7 @@ func filterIssues(issues []*issue.Issue, severity issue.Score, confidence issue.
 func computeExitCode(issues []*issue.Issue, errors map[string][]gosec.Error, noFail bool) int {
 	nsi := 0
 	for _, issue := range issues {
-		if len(issue.Suppressions) == 0 {
+		if (!issue.NoSec || !*flagShowIgnored) && len(issue.Suppressions) == 0 {
 			nsi++
 		}
 	}
