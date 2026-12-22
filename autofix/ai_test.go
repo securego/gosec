@@ -3,14 +3,19 @@ package autofix
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genai"
 
 	"github.com/securego/gosec/v2/issue"
 )
@@ -77,16 +82,11 @@ func TestGenerateSolutionByGemini_APIError(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockClient)
 }
 
-func rejectingProvider(t *testing.T, useTLS bool) string {
+func rejectingProvider(t *testing.T) string {
 	t.Helper()
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 	}))
-	if useTLS {
-		server.StartTLS()
-	} else {
-		server.Start()
-	}
 	t.Cleanup(server.Close)
 	return server.URL
 }
@@ -94,7 +94,7 @@ func rejectingProvider(t *testing.T, useTLS bool) string {
 func TestGenerateSolution_UnsupportedProvider(t *testing.T) {
 	// Custom models fall back to the OpenAI-compatible endpoint.
 	issues := []*issue.Issue{{What: "Example issue 4"}}
-	err := GenerateSolution("custom-model", "test-key", rejectingProvider(t, true), true, issues)
+	err := GenerateSolution("custom-model", "test-key", rejectingProvider(t), true, issues)
 	require.ErrorContains(t, err, "401")
 }
 
@@ -163,30 +163,48 @@ func TestGenerateSolution_EmptyIssues(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockClient)
 }
 
+type rejectingTransport struct{}
+
+func (rejectingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body != nil {
+		_ = req.Body.Close()
+	}
+	return &http.Response{
+		StatusCode: http.StatusUnauthorized,
+		Status:     "401 Unauthorized",
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader("{\"error\":{\"code\":401,\"message\":\"unauthorized\"}}")),
+		Request:    req,
+	}, nil
+}
+
 func TestGenerateSolution_ClaudeProvider(t *testing.T) {
-	t.Setenv("ANTHROPIC_BASE_URL", rejectingProvider(t, false))
-	issues := []*issue.Issue{{What: "Test issue"}}
-	err := GenerateSolution("claude-sonnet-4-6", "test-key", "", false, issues)
+	client := &claudeWrapper{
+		client: anthropic.NewClient(
+			option.WithAPIKey("test-key"),
+			option.WithHTTPClient(&http.Client{Transport: rejectingTransport{}}),
+		),
+		model: ModelClaudeSonnet4_6,
+	}
+	err := generateSolution(client, []*issue.Issue{{What: "Test issue"}})
 	require.ErrorContains(t, err, "401")
 }
 
 func TestGenerateSolution_GeminiProvider(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "")
-	t.Setenv("GOOGLE_API_KEY", "")
-	t.Setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
-	issues := []*issue.Issue{{What: "Test issue"}}
-
-	// Act
-	err := GenerateSolution("gemini-2.5-flash", "", "", false, issues)
-
-	// Assert
-	// Without a real API key, we expect an error from the API
-	require.Error(t, err)
+	client, err := genai.NewClient(t.Context(), &genai.ClientConfig{
+		APIKey:     "test-key",
+		Backend:    genai.BackendGeminiAPI,
+		HTTPClient: &http.Client{Transport: rejectingTransport{}},
+	})
+	require.NoError(t, err)
+	wrapper := &geminiWrapper{client: client, model: ModelGeminiFlash2_5}
+	err = generateSolution(wrapper, []*issue.Issue{{What: "Test issue"}})
+	require.ErrorContains(t, err, "401")
 }
 
 func TestGenerateSolution_OpenAIProvider(t *testing.T) {
 	issues := []*issue.Issue{{What: "Test issue"}}
-	err := GenerateSolution("gpt-5.4", "test-key", rejectingProvider(t, true), true, issues)
+	err := GenerateSolution("gpt-5.4", "test-key", rejectingProvider(t), true, issues)
 	require.ErrorContains(t, err, "401")
 }
 

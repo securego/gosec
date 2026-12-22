@@ -3,9 +3,10 @@ package ssautil_test
 import (
 	"testing"
 
-	"go.uber.org/goleak"
+	"github.com/securego/gosec/v2/internal/testutil"
 )
 
+// TestMain fails the package if tests leave goroutines running.
 func TestMain(m *testing.M) {
-	goleak.VerifyTestMain(m)
+	testutil.VerifyTestMain(m)
 }
