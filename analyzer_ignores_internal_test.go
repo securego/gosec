@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 
 	"golang.org/x/tools/go/packages"
@@ -127,6 +128,116 @@ func example() {
 	}
 	if got := visitor.context.Ignores.get("test.go", "6")["G101"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("expected suppressions in source order: got %#v, want %#v", got, want)
+	}
+}
+
+func TestUpdateIgnoresMultipleDirectives(t *testing.T) {
+	t.Parallel()
+
+	why := func(justification string) []issue.SuppressionInfo {
+		return []issue.SuppressionInfo{{Kind: "inSource", Justification: justification}}
+	}
+	for _, tt := range []struct {
+		name     string
+		above    string
+		trailing string
+		config   GlobalOption
+		want     map[string][]issue.SuppressionInfo
+		nosec    int
+		errors   int
+	}{
+		{
+			name:  "stacked nosec comments",
+			above: "// #nosec G204 -- fixed command\n\t// #nosec G702 -- validated input",
+			want:  map[string][]issue.SuppressionInfo{"G204": why("fixed command"), "G702": why("validated input")},
+			nosec: 2,
+		},
+		{
+			name:  "stacked gosec:disable directives",
+			above: "//gosec:disable G204 -- fixed command\n\t//gosec:disable G702 -- validated input",
+			want:  map[string][]issue.SuppressionInfo{"G204": why("fixed command"), "G702": why("validated input")},
+			nosec: 2,
+		},
+		{
+			name:  "nosec comment stacked with gosec:disable directive",
+			above: "// #nosec G204 -- fixed command\n\t//gosec:disable G702 -- validated input",
+			want:  map[string][]issue.SuppressionInfo{"G204": why("fixed command"), "G702": why("validated input")},
+			nosec: 2,
+		},
+		{
+			name:     "comment above and at the end of the line",
+			above:    "// #nosec G204 -- fixed command",
+			trailing: "// #nosec G702 -- validated input",
+			want:     map[string][]issue.SuppressionInfo{"G204": why("fixed command"), "G702": why("validated input")},
+			nosec:    2,
+		},
+		{
+			name:  "justification over several lines",
+			above: "// #nosec G204 -- fixed command,\n\t// see G702 and #nosec in the docs",
+			want:  map[string][]issue.SuppressionInfo{"G204": why("fixed command,\nsee G702 and #nosec in the docs")},
+			nosec: 1,
+		},
+		{
+			name:  "rules over several lines",
+			above: "// #nosec G204\n\t// G702 -- validated input",
+			want:  map[string][]issue.SuppressionInfo{"G204": why("validated input"), "G702": why("validated input")},
+			nosec: 1,
+		},
+		{
+			name:     "naked directives after a rule list",
+			above:    "// #nosec G204 -- fixed command\n\t// #nosec",
+			trailing: "//gosec:disable",
+			want:     map[string][]issue.SuppressionInfo{"G204": why("fixed command")},
+			nosec:    3,
+		},
+		{
+			name:   "second directive without the required justification",
+			above:  "// #nosec G204 -- fixed command\n\t// #nosec G702",
+			config: NoSecRequireJustification,
+			want:   map[string][]issue.SuppressionInfo{"G204": why("fixed command")},
+			nosec:  2,
+			errors: 1,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := "package test\n\nfunc example() {\n\t" + tt.above + "\n\tprintln(1) " + tt.trailing + "\n\tprintln(2)\n}\n"
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, "test.go", source, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			config := NewConfig()
+			if tt.config != "" {
+				config.SetGlobal(tt.config, "true")
+			}
+			visitor := &astVisitor{
+				gosec: NewAnalyzer(config, false, false, false, 1, log.New(io.Discard, "", 0)),
+				context: &Context{
+					FileSet:  fset,
+					Comments: ast.NewCommentMap(fset, file, file.Comments),
+				},
+				stats: &Metrics{},
+			}
+			visitor.updateIgnores()
+
+			call := file.Decls[0].(*ast.FuncDecl).Body.List[0]
+			line := fset.Position(call.Pos()).Line
+			if got := visitor.context.Ignores.get("test.go", strconv.Itoa(line)); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("unexpected suppressions: got %#v, want %#v", got, tt.want)
+			}
+			if got := visitor.context.Ignores.get("test.go", strconv.Itoa(line+1)); len(got) != 0 {
+				t.Errorf("expected no suppressions on the next statement, got %#v", got)
+			}
+			if visitor.stats.NumNosec != tt.nosec {
+				t.Errorf("expected NumNosec=%d, got %d", tt.nosec, visitor.stats.NumNosec)
+			}
+			if got := len(visitor.gosec.errors["test.go"]); got != tt.errors {
+				t.Errorf("expected %d errors, got %d", tt.errors, got)
+			}
+		})
 	}
 }
 
