@@ -16,6 +16,7 @@
 package goanalysis
 
 import (
+	"errors"
 	"fmt"
 	"go/token"
 	"io"
@@ -192,7 +193,7 @@ func parseScore(s string) (issue.Score, error) {
 	case "low":
 		return issue.Low, nil
 	default:
-		return issue.Low, fmt.Errorf("must be low, medium, or high")
+		return issue.Low, errors.New("must be low, medium, or high")
 	}
 }
 

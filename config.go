@@ -3,6 +3,7 @@ package gosec
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -53,7 +54,7 @@ func NoSecTag(tag string) string {
 }
 
 // Config is used to provide configuration and customization to each of the rules.
-type Config map[string]interface{}
+type Config map[string]any
 
 // NewConfig initializes a new configuration instance. The configuration data then
 // needs to be loaded via c.ReadFrom(strings.NewReader("config data"))
@@ -70,7 +71,7 @@ func (c Config) keyToGlobalOptions(key string) GlobalOption {
 
 func (c Config) convertGlobals() {
 	if globals, ok := c[Globals]; ok {
-		if settings, ok := globals.(map[string]interface{}); ok {
+		if settings, ok := globals.(map[string]any); ok {
 			validGlobals := map[GlobalOption]string{}
 			for k, v := range settings {
 				validGlobals[c.keyToGlobalOptions(k)] = fmt.Sprintf("%v", v)
@@ -106,7 +107,7 @@ func (c Config) WriteTo(w io.Writer) (int64, error) {
 }
 
 // Get returns the configuration section for the supplied key
-func (c Config) Get(section string) (interface{}, error) {
+func (c Config) Get(section string) (any, error) {
 	settings, found := c[section]
 	if !found {
 		return nil, fmt.Errorf("section %s not in configuration", section)
@@ -115,7 +116,7 @@ func (c Config) Get(section string) (interface{}, error) {
 }
 
 // Set section in the configuration to specified value
-func (c Config) Set(section string, value interface{}) {
+func (c Config) Set(section string, value any) {
 	c[section] = value
 }
 
@@ -129,7 +130,7 @@ func (c Config) GetGlobal(option GlobalOption) (string, error) {
 			return "", fmt.Errorf("global setting for %s not found", option)
 		}
 	}
-	return "", fmt.Errorf("no global config options found")
+	return "", errors.New("no global config options found")
 }
 
 // SetGlobal associates a value with a global configuration option

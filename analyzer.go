@@ -378,7 +378,7 @@ func (gosec *Analyzer) Process(buildTags []string, packagePaths ...string) error
 	}
 
 	// Start workers
-	for i := 0; i < gosec.concurrency; i++ {
+	for range gosec.concurrency {
 		g.Go(worker)
 	}
 
@@ -431,7 +431,7 @@ func (gosec *Analyzer) load(pkgPath string, buildTags []string) ([]*packages.Pac
 	}
 
 	if gosec.tests {
-		testsFiles := make([]string, 0)
+		testsFiles := make([]string, 0, len(basePackage.TestGoFiles)+len(basePackage.XTestGoFiles))
 		testsFiles = append(testsFiles, basePackage.TestGoFiles...)
 		testsFiles = append(testsFiles, basePackage.XTestGoFiles...)
 		for _, filename := range testsFiles {
@@ -817,8 +817,7 @@ func ParseErrors(pkg *packages.Package) (map[string][]Error, error) {
 // AppendError appends an error to the file errors
 func (gosec *Analyzer) AppendError(file string, err error) {
 	// Do not report the error for empty packages (e.g. files excluded from build with a tag)
-	var noGoErr *build.NoGoError
-	if errors.As(err, &noGoErr) {
+	if _, ok := errors.AsType[*build.NoGoError](err); ok {
 		return
 	}
 	errors := make([]Error, 0)
@@ -917,8 +916,7 @@ func (v *astVisitor) activeRuleset() *RuleSet {
 }
 
 func (v *astVisitor) Visit(n ast.Node) ast.Visitor {
-	switch i := n.(type) {
-	case *ast.File:
+	if i, ok := n.(*ast.File); ok {
 		v.context.Imports.TrackFile(i)
 	}
 
@@ -1119,7 +1117,7 @@ func getSuppressions(ignores ignores, file, line, ruleID string, ruleset RuleSet
 	generalSuppressions, generalIgnored := ignoredRules[aliasOfAllRules]
 	ruleSuppressions, ruleIgnored := ignoredRules[ruleID]
 	ignored := generalIgnored || ruleIgnored
-	suppressions := append(generalSuppressions, ruleSuppressions...)
+	suppressions := slices.Concat(generalSuppressions, ruleSuppressions)
 
 	// Track external suppressions of this rule.
 	if ruleset.IsRuleSuppressed(ruleID) || analyzerSet.IsSuppressed(ruleID) {

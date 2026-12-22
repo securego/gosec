@@ -196,8 +196,7 @@ func (r *slowloris) timeoutAssignedLater(node *ast.CompositeLit, ctx *gosec.Cont
 }
 
 func (r *slowloris) Match(n ast.Node, ctx *gosec.Context) (*issue.Issue, error) {
-	switch node := n.(type) {
-	case *ast.CompositeLit:
+	if node, ok := n.(*ast.CompositeLit); ok {
 		// Use the type of the literal itself rather than node.Type, which is
 		// nil when the type is elided as in []*http.Server{{Addr: ":80"}}.
 		if isHTTPServerType(ctx.Info.TypeOf(node)) {

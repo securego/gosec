@@ -269,7 +269,7 @@ func loadConfig(configFile string) (gosec.Config, error) {
 
 func splitRuleIDs(raw string) []string {
 	var ids []string
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		if id := strings.TrimSpace(part); id != "" {
 			ids = append(ids, id)
 		}

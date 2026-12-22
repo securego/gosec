@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/securego/gosec/v2"
 	"github.com/securego/gosec/v2/issue"
@@ -17,12 +18,7 @@ type implicitAliasing struct {
 }
 
 func containsUnary(exprs []*ast.UnaryExpr, expr *ast.UnaryExpr) bool {
-	for _, e := range exprs {
-		if e == expr {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(exprs, expr)
 }
 
 func getIdentExpr(expr ast.Expr) (*ast.Ident, bool) {

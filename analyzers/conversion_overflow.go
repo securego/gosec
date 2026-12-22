@@ -69,8 +69,7 @@ func runConversionOverflow(pass *analysis.Pass) (any, error) {
 		state.Reset()
 		for _, block := range mcall.DomPreorder() {
 			for _, instr := range block.Instrs {
-				switch instr := instr.(type) {
-				case *ssa.Convert:
+				if instr, ok := instr.(*ssa.Convert); ok {
 					srcInfo, err := GetIntTypeInfo(instr.X.Type())
 					if err != nil {
 						continue

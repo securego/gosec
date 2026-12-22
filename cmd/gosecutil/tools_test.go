@@ -902,7 +902,7 @@ func main() {
 	It("should handle multiple files in workflow", func() {
 		// Create multiple test files
 		files := make([]*os.File, 3)
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			var err error
 			files[i], err = os.CreateTemp("", "multi-*.go")
 			Expect(err).NotTo(HaveOccurred())

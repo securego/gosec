@@ -52,8 +52,8 @@ func NewGosecAnalyzer(rule *RuleInfo, config *Config) *analysis.Analyzer {
 }
 
 // makeAnalyzerRunner creates the run function for an analyzer.
-func makeAnalyzerRunner(rule *RuleInfo, config *Config) func(*analysis.Pass) (interface{}, error) {
-	return func(pass *analysis.Pass) (interface{}, error) {
+func makeAnalyzerRunner(rule *RuleInfo, config *Config) func(*analysis.Pass) (any, error) {
+	return func(pass *analysis.Pass) (any, error) {
 		// Get SSA result using shared helper (same as G602, G115, G407)
 		ssaResult, err := ssautil.GetSSAResult(pass)
 		if err != nil {
@@ -189,10 +189,10 @@ func issueCodeSnippet(fileSet *token.FileSet, pos token.Pos) string {
 	// directive names: a directive is part of the scanned code and can name any path.
 	start := int64(file.Line(pos))
 	if start-issue.SnippetOffset > 0 {
-		start = start - issue.SnippetOffset
+		start -= issue.SnippetOffset
 	}
 	end := int64(file.Line(pos))
-	end = end + issue.SnippetOffset
+	end += issue.SnippetOffset
 
 	var code string
 	if f, err := os.Open(file.Name()); err == nil {

@@ -234,10 +234,10 @@ func issueCodeSnippet(fileSet *token.FileSet, pos token.Pos) string {
 	// directive names: a directive is part of the scanned code and can name any path.
 	start := int64(file.Line(pos))
 	if start-issue.SnippetOffset > 0 {
-		start = start - issue.SnippetOffset
+		start -= issue.SnippetOffset
 	}
 	end := int64(file.Line(pos))
-	end = end + issue.SnippetOffset
+	end += issue.SnippetOffset
 
 	var code string
 	if file, err := os.Open(file.Name()); err == nil {

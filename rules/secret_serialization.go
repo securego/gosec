@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -211,8 +212,8 @@ func typeImplementsMarshaler(typ types.Type, methodName string) bool {
 	// Check both value and pointer receiver methods via the pointer method set,
 	// which is a superset of the value method set.
 	mset := types.NewMethodSet(types.NewPointer(named))
-	for i := 0; i < mset.Len(); i++ {
-		if mset.At(i).Obj().Name() == methodName {
+	for method := range mset.Methods() {
+		if method.Obj().Name() == methodName {
 			return true
 		}
 	}
@@ -357,13 +358,7 @@ func callMatchesPackageFunction(callExpr *ast.CallExpr, ctx *gosec.Context, pkgP
 		return false
 	}
 
-	matchedName := false
-	for _, name := range names {
-		if selector.Sel.Name == name {
-			matchedName = true
-			break
-		}
-	}
+	matchedName := slices.Contains(names, selector.Sel.Name)
 	if !matchedName {
 		return false
 	}
@@ -490,8 +485,8 @@ func (r *secretSerialization) findSensitiveFieldForTypeWithVisited(typ types.Typ
 	case *types.Map:
 		match = r.findSensitiveFieldForTypeWithVisited(t.Elem(), tagKey, visited)
 	case *types.Interface:
-		for i := 0; i < t.NumEmbeddeds(); i++ {
-			match = r.findSensitiveFieldForTypeWithVisited(t.EmbeddedType(i), tagKey, visited)
+		for etyp := range t.EmbeddedTypes() {
+			match = r.findSensitiveFieldForTypeWithVisited(etyp, tagKey, visited)
 			if match.found {
 				break
 			}
@@ -507,7 +502,7 @@ func (r *secretSerialization) findSensitiveSerializedField(st *types.Struct, tag
 		return sensitiveFieldMatch{}
 	}
 
-	for i := 0; i < st.NumFields(); i++ {
+	for i := range st.NumFields() {
 		field := st.Field(i)
 		if field == nil || !field.Exported() || field.Name() == "_" {
 			continue
@@ -567,8 +562,8 @@ func serializedNameFromTag(defaultName, tag, tagKey string) (name string, omitte
 	}
 
 	name = tagValue
-	if idx := strings.IndexByte(tagValue, ','); idx >= 0 {
-		name = tagValue[:idx]
+	if before, _, ok := strings.Cut(tagValue, ","); ok {
+		name = before
 	}
 
 	if name == "" {
@@ -582,7 +577,7 @@ func NewSecretSerialization(id string, conf gosec.Config) (gosec.Rule, []ast.Nod
 	patternStr := `(?i)\b((?:api|access|auth|bearer|client|oauth|private|refresh|session|jwt)[_-]?(?:key|secret|token)s?|password|passwd|pwd|pass|secret|cred|jwt)\b`
 
 	if val, ok := conf[id]; ok {
-		if m, ok := val.(map[string]interface{}); ok {
+		if m, ok := val.(map[string]any); ok {
 			if p, ok := m["pattern"].(string); ok && p != "" {
 				patternStr = p
 			}

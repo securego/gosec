@@ -816,7 +816,7 @@ func (s *sliceBoundsState) extractIntValueIndexAddr(refinstr *ssa.IndexAddr, sli
 	head := 0
 	for head < len(s.valQueue) && depth < MaxDepth {
 		levelSize := len(s.valQueue) - head
-		for i := 0; i < levelSize; i++ {
+		for range levelSize {
 			item := s.valQueue[head]
 			head++
 			if s.Visited[item.val] {
@@ -829,8 +829,7 @@ func (s *sliceBoundsState) extractIntValueIndexAddr(refinstr *ssa.IndexAddr, sli
 				continue
 			}
 			for _, instr := range *idxRefs {
-				switch instr := instr.(type) {
-				case *ssa.BinOp:
+				if instr, ok := instr.(*ssa.BinOp); ok {
 					switch instr.Op {
 					case token.ADD:
 						if val, ok := GetConstantInt64(instr.Y); ok {
@@ -898,8 +897,7 @@ func (s *sliceBoundsState) checkAllSlicesBounds(depth int, sliceCap int, slice *
 		return
 	}
 	for _, ref := range *references {
-		switch r := ref.(type) {
-		case *ssa.Slice:
+		if r, ok := ref.(*ssa.Slice); ok {
 			s.checkAllSlicesBounds(depth, sliceCap, r, violations, ifs)
 			switch r.X.(type) {
 			case *ssa.Alloc, *ssa.Parameter, *ssa.Slice:

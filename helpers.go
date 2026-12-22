@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,10 +65,8 @@ func MatchCallByPackage(n ast.Node, c *Context, pkg string, names ...string) (*a
 			if packageName != in {
 				continue
 			}
-			for _, name := range names {
-				if callName == name {
-					return callExpr, true
-				}
+			if slices.Contains(names, callName) {
+				return callExpr, true
 			}
 		}
 	}
@@ -156,8 +155,7 @@ func GetString(n ast.Node) (string, error) {
 // object for a given AST node. nil, nil will be returned if the
 // object cannot be resolved.
 func GetCallObject(n ast.Node, ctx *Context) (*ast.CallExpr, types.Object) {
-	switch node := n.(type) {
-	case *ast.CallExpr:
+	if node, ok := n.(*ast.CallExpr); ok {
 		switch fn := node.Fun.(type) {
 		case *ast.Ident:
 			return node, ctx.Info.Uses[fn]
@@ -197,8 +195,7 @@ func GetCallInfo(n ast.Node, ctx *Context) (string, string, error) {
 }
 
 func getCallInfo(n ast.Node, ctx *Context) (string, string, error) {
-	switch node := n.(type) {
-	case *ast.CallExpr:
+	if node, ok := n.(*ast.CallExpr); ok {
 		switch fn := node.Fun.(type) {
 		case *ast.SelectorExpr:
 			switch expr := fn.X.(type) {
@@ -208,7 +205,7 @@ func getCallInfo(n ast.Node, ctx *Context) (string, string, error) {
 					if t != nil {
 						return t.String(), fn.Sel.Name, nil
 					}
-					return "undefined", fn.Sel.Name, fmt.Errorf("missing type info")
+					return "undefined", fn.Sel.Name, errors.New("missing type info")
 				}
 				return expr.Name, fn.Sel.Name, nil
 			case *ast.SelectorExpr:
@@ -217,21 +214,19 @@ func getCallInfo(n ast.Node, ctx *Context) (string, string, error) {
 					if t != nil {
 						return t.String(), fn.Sel.Name, nil
 					}
-					return "undefined", fn.Sel.Name, fmt.Errorf("missing type info")
+					return "undefined", fn.Sel.Name, errors.New("missing type info")
 				}
 			case *ast.CallExpr:
-				switch call := expr.Fun.(type) {
-				case *ast.Ident:
+				if call, ok := expr.Fun.(*ast.Ident); ok {
 					if call.Name == "new" && len(expr.Args) > 0 {
 						t := ctx.Info.TypeOf(expr.Args[0])
 						if t != nil {
 							return t.String(), fn.Sel.Name, nil
 						}
-						return "undefined", fn.Sel.Name, fmt.Errorf("missing type info")
+						return "undefined", fn.Sel.Name, errors.New("missing type info")
 					}
 					if call.Obj != nil {
-						switch decl := call.Obj.Decl.(type) {
-						case *ast.FuncDecl:
+						if decl, ok := call.Obj.Decl.(*ast.FuncDecl); ok {
 							ret := decl.Type.Results
 							if ret != nil && len(ret.List) > 0 {
 								ret1 := ret.List[0]
@@ -240,7 +235,7 @@ func getCallInfo(n ast.Node, ctx *Context) (string, string, error) {
 									if t != nil {
 										return t.String(), fn.Sel.Name, nil
 									}
-									return "undefined", fn.Sel.Name, fmt.Errorf("missing type info")
+									return "undefined", fn.Sel.Name, errors.New("missing type info")
 								}
 							}
 						}
@@ -251,15 +246,13 @@ func getCallInfo(n ast.Node, ctx *Context) (string, string, error) {
 			return ctx.Pkg.Name(), fn.Name, nil
 		}
 	}
-
-	return "", "", fmt.Errorf("unable to determine call info")
+	return "", "", errors.New("unable to determine call info")
 }
 
 // GetCallStringArgsValues returns the values of strings arguments if they can be resolved
 func GetCallStringArgsValues(n ast.Node, _ *Context) []string {
 	values := []string{}
-	switch node := n.(type) {
-	case *ast.CallExpr:
+	if node, ok := n.(*ast.CallExpr); ok {
 		for _, arg := range node.Args {
 			switch param := arg.(type) {
 			case *ast.BasicLit:
@@ -344,10 +337,8 @@ func GetImportedNames(path string, ctx *Context) (names []string, found bool) {
 func GetImportPath(name string, ctx *Context) (string, bool) {
 	for path := range ctx.Imports.Imported {
 		if imported, ok := GetImportedNames(path, ctx); ok {
-			for _, n := range imported {
-				if n == name {
-					return path, true
-				}
+			if slices.Contains(imported, name) {
+				return path, true
 			}
 		}
 	}
@@ -397,9 +388,9 @@ func GetPkgRelativePath(path string) (string, error) {
 		abspath = filepath.Dir(abspath)
 	}
 	for _, base := range Gopath() {
-		projectRoot := filepath.FromSlash(fmt.Sprintf("%s/src/", base))
-		if strings.HasPrefix(abspath, projectRoot) {
-			return strings.TrimPrefix(abspath, projectRoot), nil
+		projectRoot := filepath.FromSlash(base + "/src/")
+		if after, ok := strings.CutPrefix(abspath, projectRoot); ok {
+			return after, nil
 		}
 	}
 	return "", ErrNoProjectRelativePath
@@ -556,7 +547,10 @@ func isExcluded(str string, excludes []*regexp.Regexp) bool {
 
 // ExcludedDirsRegExp builds the regexps for a list of excluded dirs provided as strings
 func ExcludedDirsRegExp(excludedDirs []string) []*regexp.Regexp {
-	var exps []*regexp.Regexp
+	if len(excludedDirs) == 0 {
+		return nil
+	}
+	exps := make([]*regexp.Regexp, 0, len(excludedDirs))
 	for _, excludedDir := range excludedDirs {
 		str := fmt.Sprintf(`([\\/])?%s([\\/])?`, strings.ReplaceAll(filepath.ToSlash(excludedDir), "/", `\/`))
 		r := regexp.MustCompile(str)

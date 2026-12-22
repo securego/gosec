@@ -37,7 +37,7 @@ type filePermissions struct {
 	methods []string
 }
 
-func getConfiguredMode(conf map[string]interface{}, configKey string, defaultMode int64) int64 {
+func getConfiguredMode(conf map[string]any, configKey string, defaultMode int64) int64 {
 	mode := defaultMode
 	if value, ok := conf[configKey]; ok {
 		switch value := value.(type) {

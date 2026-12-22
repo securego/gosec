@@ -227,16 +227,15 @@ func parseSarifRegion(i *issue.Issue) (*Region, error) {
 	if err != nil {
 		return nil, err
 	}
-	var code string
+	var code strings.Builder
 	line := startLine
-	codeLines := strings.Split(i.Code, "\n")
-	for _, codeLine := range codeLines {
+	codeLines := strings.SplitSeq(i.Code, "\n")
+	for codeLine := range codeLines {
 		lineStart := fmt.Sprintf("%d:", line)
-		if strings.HasPrefix(codeLine, lineStart) {
-			code += strings.TrimSpace(
-				strings.TrimPrefix(codeLine, lineStart))
+		if after, ok := strings.CutPrefix(codeLine, lineStart); ok {
+			code.WriteString(strings.TrimSpace(after))
 			if endLine > startLine {
-				code += "\n"
+				code.WriteByte('\n')
 			}
 			line++
 			if line > endLine {
@@ -244,7 +243,7 @@ func parseSarifRegion(i *issue.Issue) (*Region, error) {
 			}
 		}
 	}
-	snippet := NewArtifactContent(code)
+	snippet := NewArtifactContent(code.String())
 	return NewRegion(startLine, endLine, col, col, "go").WithSnippet(snippet), nil
 }
 
@@ -262,7 +261,10 @@ func getSarifLevel(s string) Level {
 }
 
 func buildSarifSuppressions(suppressions []issue.SuppressionInfo) []*Suppression {
-	var sarifSuppressionList []*Suppression
+	if len(suppressions) == 0 {
+		return nil
+	}
+	sarifSuppressionList := make([]*Suppression, 0, len(suppressions))
 	for _, s := range suppressions {
 		sarifSuppressionList = append(sarifSuppressionList, NewSuppression(s.Kind, s.Justification))
 	}

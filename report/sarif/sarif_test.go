@@ -262,7 +262,7 @@ var _ = Describe("Sarif Formatter", func() {
 			// Rule IDs arriving in ascending order used to be inserted at the front, which
 			// reversed the driver list and left most results pointing at the wrong rule.
 			rules := []string{"G101", "G102", "G103", "G404"}
-			issues := []*issue.Issue{}
+			issues := make([]*issue.Issue, 0, len(rules))
 			for _, rule := range rules {
 				cwe := issue.GetCweByRule(rule)
 				newissue := issue.Issue{
@@ -282,7 +282,7 @@ var _ = Describe("Sarif Formatter", func() {
 			sarifReport, err := sarif.GenerateReport([]string{}, reportInfo)
 			Expect(err).ShouldNot(HaveOccurred())
 
-			driverRuleIDs := []string{}
+			driverRuleIDs := make([]string, 0, len(sarifReport.Runs[0].Tool.Driver.Rules))
 			for _, rule := range sarifReport.Runs[0].Tool.Driver.Rules {
 				driverRuleIDs = append(driverRuleIDs, rule.ID)
 			}
@@ -295,7 +295,8 @@ var _ = Describe("Sarif Formatter", func() {
 		})
 		It("sarif formatted report should have proper rule index", func() {
 			rules := []string{"G404", "G101", "G102", "G103"}
-			issues := []*issue.Issue{}
+			dupRules := []string{"G102", "G404"}
+			issues := make([]*issue.Issue, 0, len(rules)+len(dupRules))
 			for _, rule := range rules {
 				cwe := issue.GetCweByRule(rule)
 				newissue := issue.Issue{
@@ -317,7 +318,6 @@ var _ = Describe("Sarif Formatter", func() {
 				issues = append(issues, &newissue)
 
 			}
-			dupRules := []string{"G102", "G404"}
 			for _, rule := range dupRules {
 				cwe := issue.GetCweByRule(rule)
 				newissue := issue.Issue{

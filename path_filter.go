@@ -199,7 +199,7 @@ func (f *PathExclusionFilter) String() string {
 	var parts []string
 	for _, rule := range f.rules {
 		if rule.excludeAll {
-			parts = append(parts, fmt.Sprintf("%s:*", rule.original.Path))
+			parts = append(parts, rule.original.Path+":*")
 		} else {
 			ruleIDs := make([]string, 0, len(rule.ruleSet))
 			for id := range rule.ruleSet {

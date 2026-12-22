@@ -2460,7 +2460,7 @@ func main() {
 			// No G115 issues should be reported as all conversions are suppressed
 			for _, issue := range issues {
 				if issue.RuleID == "G115" {
-					Fail(fmt.Sprintf("G115 should be suppressed but was reported at line %s", issue.Line))
+					Fail("G115 should be suppressed but was reported at line " + issue.Line)
 				}
 			}
 			Expect(metrics.NumNosec).Should(BeNumerically(">=", 3)) // At least 3 nosec comments
@@ -2493,7 +2493,7 @@ func main() {
 			// No G115 issues should be reported
 			for _, issue := range issues {
 				if issue.RuleID == "G115" {
-					Fail(fmt.Sprintf("G115 should be suppressed but was reported at line %s", issue.Line))
+					Fail("G115 should be suppressed but was reported at line " + issue.Line)
 				}
 			}
 		})
@@ -2521,7 +2521,7 @@ func main() {
 			// No G115 issues should be reported
 			for _, issue := range issues {
 				if issue.RuleID == "G115" {
-					Fail(fmt.Sprintf("G115 should be suppressed but was reported at line %s", issue.Line))
+					Fail("G115 should be suppressed but was reported at line " + issue.Line)
 				}
 			}
 		})
@@ -2550,7 +2550,7 @@ func main() {
 			// No G115 issues should be reported
 			for _, issue := range issues {
 				if issue.RuleID == "G115" {
-					Fail(fmt.Sprintf("G115 should be suppressed but was reported at line %s", issue.Line))
+					Fail("G115 should be suppressed but was reported at line " + issue.Line)
 				}
 			}
 		})
