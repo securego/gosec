@@ -1517,7 +1517,6 @@ func (ra *RangeAnalyzer) resolveAllocRange(alloc *ssa.Alloc, block *ssa.BasicBlo
 	// 1. Same-block reaching definition check.
 	if loadInstr != nil && loadInstr.Block() == block {
 		// Traverse backwards from loadInstr
-		found := false
 		var nearestStore *ssa.Store
 
 		// Scan backwards
@@ -1536,13 +1535,12 @@ func (ra *RangeAnalyzer) resolveAllocRange(alloc *ssa.Alloc, block *ssa.BasicBlo
 			for i := startIndex - 1; i >= 0; i-- {
 				if store, ok := instrs[i].(*ssa.Store); ok && store.Addr == alloc {
 					nearestStore = store
-					found = true
 					break
 				}
 			}
 		}
 
-		if found {
+		if nearestStore != nil {
 			storeRes := ra.ResolveRange(nearestStore.Val, block)
 			res.CopyFrom(storeRes)
 			res.isRangeCheck = storeRes.isRangeCheck // Inherit properties

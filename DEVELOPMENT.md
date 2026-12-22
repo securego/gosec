@@ -29,6 +29,8 @@
 - Build: `make`
 - Run all checks used in CI (format, vet, security scan, vulnerability scan, tests): `make test`
 - Run linter only: `make golangci`
+- Check for potential nil dereferences: `make nilaway` (downloads the pinned tool on first use).
+- Run all tests with goroutine leak detection: `go test -count=1 ./...`. Each tested package runs `goleak.VerifyTestMain` in `leak_test.go`.
 
 ## Contributing: adding rules and analyzers
 

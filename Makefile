@@ -45,6 +45,10 @@ vet:
 	@echo "VETTING"
 	$(GO) vet ./...
 
+.PHONY: nilaway
+nilaway:
+	$(GO) run go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261216182551-63d69da2df3d -include-pkgs=github.com/securego/gosec/v2 -pretty-print=false ./...
+
 golangci:
 	@echo "LINTING: golangci-lint"
 	golangci-lint run

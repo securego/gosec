@@ -600,6 +600,11 @@ func (gosec *Analyzer) checkAnalyzers(pkg *packages.Package, allIgnores ignores)
 		return nil, &Metrics{}
 	}
 
+	if pkg == nil {
+		gosec.logger.Print(ErrNilPackage)
+		return nil, &Metrics{}
+	}
+
 	ssaResult, err := gosec.buildSSA(pkg)
 	if err != nil || ssaResult == nil {
 		errMessage := "Error building the SSA representation of the package " + pkg.Name + ": "

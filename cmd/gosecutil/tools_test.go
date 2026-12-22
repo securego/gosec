@@ -482,7 +482,7 @@ var _ = Describe("checkContext", func() {
 		r, w, _ := os.Pipe()
 		os.Stderr = w
 
-		result := checkContext(nil, "test.go")
+		_, result := checkContext(nil, "test.go")
 
 		w.Close()
 		os.Stderr = old
@@ -506,7 +506,7 @@ func main() {}
 		tempFile.Close()
 
 		ctx := createContext(tempFile.Name())
-		result := checkContext(ctx, tempFile.Name())
+		_, result := checkContext(ctx, tempFile.Name())
 		Expect(result).To(BeTrue())
 	})
 })

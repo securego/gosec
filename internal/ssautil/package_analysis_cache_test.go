@@ -35,7 +35,10 @@ func buildSSAFromSource(source string) *buildssa.SSA {
 
 	pkgs, err := packages.Load(&packages.Config{Mode: gosec.LoadMode, Dir: tempDir}, ".")
 	Expect(err).NotTo(HaveOccurred())
-	Expect(pkgs).NotTo(BeEmpty())
+	if len(pkgs) == 0 {
+		Expect(pkgs).NotTo(BeEmpty(), "packages.Load returned no packages")
+		return nil
+	}
 	Expect(pkgs[0].Errors).To(BeEmpty())
 
 	pass := &analysis.Pass{

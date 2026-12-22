@@ -2,6 +2,7 @@ package sarif
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,9 @@ func GenerateReport(rootPaths []string, data *gosec.ReportInfo) (*Report, error)
 			_, ok := weaknesses[issue.Cwe.ID]
 			if !ok {
 				weakness := cwe.Get(issue.Cwe.ID)
+				if weakness == nil {
+					weakness = issue.Cwe
+				}
 				weaknesses[issue.Cwe.ID] = weakness
 				cweTaxon := parseSarifTaxon(weakness)
 				cweTaxa = append(cweTaxa, cweTaxon)
@@ -90,10 +94,7 @@ func addRuleInOrder(rules []*ReportingDescriptor, rule *ReportingDescriptor) ([]
 		position = i
 		break
 	}
-	rules = append(rules, nil)
-	copy(rules[position+1:], rules[position:])
-	rules[position] = rule
-	return rules, position
+	return slices.Insert(rules, position, rule), position
 }
 
 // parseSarifRule return SARIF rule field struct

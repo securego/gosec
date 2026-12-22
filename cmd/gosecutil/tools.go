@@ -162,13 +162,13 @@ func printObject(obj types.Object) {
 	fmt.Printf("   Id = %v\n", obj.Id())
 }
 
-func checkContext(ctx *context, file string) bool {
+func checkContext(ctx *context, file string) (*context, bool) {
 	//#nosec
 	if ctx == nil {
 		fmt.Fprintln(os.Stderr, "Failed to create context for file: ", file)
-		return false
+		return nil, false
 	}
-	return true
+	return ctx, true
 }
 
 func dumpCallObj(files ...string) {
@@ -176,8 +176,8 @@ func dumpCallObj(files ...string) {
 		if shouldSkip(file) {
 			continue
 		}
-		context := createContext(file)
-		if !checkContext(context, file) {
+		context, ok := checkContext(createContext(file), file)
+		if !ok {
 			return
 		}
 		ast.Inspect(context.root, func(n ast.Node) bool {
@@ -203,8 +203,8 @@ func dumpUses(files ...string) {
 		if shouldSkip(file) {
 			continue
 		}
-		context := createContext(file)
-		if !checkContext(context, file) {
+		context, ok := checkContext(createContext(file), file)
+		if !ok {
 			return
 		}
 		for ident, obj := range context.info.Uses {
@@ -218,8 +218,8 @@ func dumpTypes(files ...string) {
 		if shouldSkip(file) {
 			continue
 		}
-		context := createContext(file)
-		if !checkContext(context, file) {
+		context, ok := checkContext(createContext(file), file)
+		if !ok {
 			return
 		}
 		for expr, tv := range context.info.Types {
@@ -233,8 +233,8 @@ func dumpDefs(files ...string) {
 		if shouldSkip(file) {
 			continue
 		}
-		context := createContext(file)
-		if !checkContext(context, file) {
+		context, ok := checkContext(createContext(file), file)
+		if !ok {
 			return
 		}
 		for ident, obj := range context.info.Defs {
@@ -248,8 +248,8 @@ func dumpComments(files ...string) {
 		if shouldSkip(file) {
 			continue
 		}
-		context := createContext(file)
-		if !checkContext(context, file) {
+		context, ok := checkContext(createContext(file), file)
+		if !ok {
 			return
 		}
 		for _, group := range context.comments.Comments() {
@@ -263,8 +263,8 @@ func dumpImports(files ...string) {
 		if shouldSkip(file) {
 			continue
 		}
-		context := createContext(file)
-		if !checkContext(context, file) {
+		context, ok := checkContext(createContext(file), file)
+		if !ok {
 			return
 		}
 		for _, pkg := range context.pkg.Imports() {

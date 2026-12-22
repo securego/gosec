@@ -8,6 +8,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/securego/gosec/v2"
+	"github.com/securego/gosec/v2/cwe"
 	"github.com/securego/gosec/v2/issue"
 	"github.com/securego/gosec/v2/report/sarif"
 )
@@ -60,6 +61,23 @@ var _ = Describe("Sarif Formatter", func() {
 			sarifReport, err := sarif.GenerateReport([]string{}, reportInfo)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(validateSarifSchema(sarifReport)).To(Succeed())
+		})
+
+		It("uses the supplied weakness for an unknown CWE ID", func() {
+			weakness := &cwe.Weakness{ID: "999999", Name: "Custom weakness", Description: "Custom description"}
+			issues := []*issue.Issue{{
+				File: "/home/src/project/test.go", Line: "1", Col: "1",
+				RuleID: "G999", What: "Custom finding", Cwe: weakness,
+			}}
+			info := gosec.NewReportInfo(issues, &gosec.Metrics{}, nil).WithVersion("v2.24.0")
+			report, err := sarif.GenerateReport(nil, info)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(validateSarifSchema(report)).To(Succeed())
+			run := report.Runs[0]
+			Expect(run.Results).To(HaveLen(1))
+			Expect(run.Taxonomies[0].Taxa).To(HaveLen(1))
+			Expect(run.Taxonomies[0].Taxa[0].ID).To(Equal(weakness.ID))
+			Expect(run.Taxonomies[0].Taxa[0].ShortDescription.Text).To(Equal(weakness.Name))
 		})
 
 		It("sarif formatted report should not include null relationships when CWE is missing (issue #1568)", func() {

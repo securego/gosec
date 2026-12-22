@@ -66,6 +66,9 @@ func TestOpenRedirectFixedLocalPrefixes(t *testing.T) {
 		source.WriteString("http.Redirect(w, r, target, http.StatusSeeOther)\n}\n")
 	}
 	pkg := testutils.NewTestPackage()
+	if pkg == nil {
+		t.Fatal("failed to create temporary test package")
+	}
 	defer pkg.Close()
 	pkg.AddFile("redirect.go", source.String())
 	if err := pkg.Build(); err != nil {
