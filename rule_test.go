@@ -1,7 +1,7 @@
 package gosec_test
 
 import (
-	"fmt"
+	"errors"
 	"go/ast"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -40,7 +40,7 @@ var _ = Describe("Rule", func() {
 			ruleset = gosec.NewRuleSet()
 			dummyErrorRule = &mockrule{
 				issue:    nil,
-				err:      fmt.Errorf("An unexpected error occurred"),
+				err:      errors.New("An unexpected error occurred"),
 				callback: func(n ast.Node, ctx *gosec.Context) bool { return false },
 			}
 			dummyIssueRule = &mockrule{

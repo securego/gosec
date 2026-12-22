@@ -85,14 +85,15 @@ func newIgnores() ignores {
 }
 
 func (i ignores) parseLine(line string) (int, int) {
-	parts := strings.Split(line, "-")
-	start, err := strconv.Atoi(parts[0])
+	first, rest, ranged := strings.Cut(line, "-")
+	start, err := strconv.Atoi(first)
 	if err != nil {
 		start = 0
 	}
 	end := start
-	if len(parts) > 1 {
-		if e, err := strconv.Atoi(parts[1]); err == nil {
+	if ranged {
+		last, _, _ := strings.Cut(rest, "-")
+		if e, err := strconv.Atoi(last); err == nil {
 			end = e
 		}
 	}
@@ -640,7 +641,10 @@ func (gosec *Analyzer) checkAnalyzersWithSSA(pkg *packages.Package, ssaResult *b
 		Shared: sharedCache,
 	}
 
-	generatedFiles := gosec.generatedFiles(pkg)
+	var generatedFiles map[string]bool
+	if gosec.excludeGenerated {
+		generatedFiles = gosec.generatedFiles(pkg)
+	}
 	issues := make([]*issue.Issue, 0)
 	stats := &Metrics{}
 	analyzerRuns := make([][]*issue.Issue, len(gosec.analyzerSet.Analyzers))
@@ -822,8 +826,7 @@ func ParseErrors(pkg *packages.Package) (map[string][]Error, error) {
 // AppendError appends an error to the file errors
 func (gosec *Analyzer) AppendError(file string, err error) {
 	// Do not report the error for empty packages (e.g. files excluded from build with a tag)
-	var noGoErr *build.NoGoError
-	if errors.As(err, &noGoErr) {
+	if _, ok := errors.AsType[*build.NoGoError](err); ok {
 		return
 	}
 	errors := make([]Error, 0)
@@ -922,8 +925,7 @@ func (v *astVisitor) activeRuleset() *RuleSet {
 }
 
 func (v *astVisitor) Visit(n ast.Node) ast.Visitor {
-	switch i := n.(type) {
-	case *ast.File:
+	if i, ok := n.(*ast.File); ok {
 		v.context.Imports.TrackFile(i)
 	}
 
@@ -984,7 +986,7 @@ func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
 		endLine := v.context.FileSet.File(endPos).Line(endPos)
 		line := strconv.Itoa(startLine)
 		if startLine != endLine {
-			line = fmt.Sprintf("%d-%d", startLine, endLine)
+			line += "-" + strconv.Itoa(endLine)
 		}
 		v.context.Ignores.add(
 			adjustedFilename(v.context.FileSet.File(startPos), startPos),
@@ -1124,7 +1126,7 @@ func getSuppressions(ignores ignores, file, line, ruleID string, ruleset RuleSet
 	generalSuppressions, generalIgnored := ignoredRules[aliasOfAllRules]
 	ruleSuppressions, ruleIgnored := ignoredRules[ruleID]
 	ignored := generalIgnored || ruleIgnored
-	suppressions := append(generalSuppressions, ruleSuppressions...)
+	suppressions := slices.Concat(generalSuppressions, ruleSuppressions)
 
 	// Track external suppressions of this rule.
 	if ruleset.IsRuleSuppressed(ruleID) || analyzerSet.IsSuppressed(ruleID) {

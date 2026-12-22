@@ -2,7 +2,9 @@ package gosec_test
 
 import (
 	"go/ast"
+	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,8 +40,7 @@ var _ = Describe("Helpers", func() {
 			Expect(err).ShouldNot(HaveOccurred())
 			_, err = os.Create(nested + "/test.go")
 			Expect(err).ShouldNot(HaveOccurred())
-			exclude, err := regexp.Compile(`([\\/])?vendor([\\/])?`)
-			Expect(err).ShouldNot(HaveOccurred())
+			exclude := regexp.MustCompile(`([\\/])?vendor([\\/])?`)
 			paths, err := gosec.PackagePaths(dir+"/...", []*regexp.Regexp{exclude})
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(paths).Should(Equal([]string{dir}))
@@ -50,8 +51,7 @@ var _ = Describe("Helpers", func() {
 			Expect(err).ShouldNot(HaveOccurred())
 			_, err = os.Create(nested + "/test.go")
 			Expect(err).ShouldNot(HaveOccurred())
-			exclude, err := regexp.Compile(`([\\/])?/pkg\/generated([\\/])?`)
-			Expect(err).ShouldNot(HaveOccurred())
+			exclude := regexp.MustCompile(`([\\/])?/pkg\/generated([\\/])?`)
 			paths, err := gosec.PackagePaths(dir+"/...", []*regexp.Regexp{exclude})
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(paths).Should(Equal([]string{dir}))
@@ -81,6 +81,14 @@ var _ = Describe("Helpers", func() {
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(root).Should(Equal(filepath.Join(cwd, base)))
 		})
+	})
+
+	It("resolves a Go file under the second GOPATH entry", func() {
+		root := GinkgoT().TempDir()
+		GinkgoT().Setenv("GOPATH", filepath.Join(root, "first")+string(os.PathListSeparator)+root)
+		path, err := gosec.GetPkgRelativePath(filepath.Join(root, "src", "example.org", "pkg", "main.go"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(path).To(Equal(filepath.Join("example.org", "pkg")))
 	})
 
 	Context("when excluding the dirs", func() {
@@ -113,6 +121,31 @@ var _ = Describe("Helpers", func() {
 	})
 
 	Context("when getting call info", func() {
+		It("preserves method names when receiver type information is missing", func() {
+			file, err := parser.ParseFile(token.NewFileSet(), "main.go", `package main
+				func makeT() T { return T{} }
+				func run(v T) {
+					v.Direct()
+					v.Field.Nested()
+					new(T).Allocated()
+					makeT().Returned()
+				}`, 0)
+			Expect(err).NotTo(HaveOccurred())
+			ctx := &gosec.Context{Info: &types.Info{}}
+			var methods []string
+			ast.Inspect(file, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				receiver, method, err := gosec.GetCallInfo(call, ctx)
+				Expect(err).To(MatchError("missing type info"))
+				Expect(receiver).To(Equal("undefined"))
+				methods = append(methods, method)
+				return false
+			})
+			Expect(methods).To(Equal([]string{"Direct", "Nested", "Allocated", "Returned"}))
+		})
 		It("should return the type and call name for selector expression", func() {
 			pkg := testutils.NewTestPackage()
 			defer pkg.Close()

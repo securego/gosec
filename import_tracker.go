@@ -64,15 +64,13 @@ func (t *ImportTracker) TrackImport(imported *ast.ImportSpec) {
 }
 
 func importName(importPath string) string {
-	parts := strings.Split(importPath, "/")
-	name := importPath
-	if len(parts) > 0 {
-		name = parts[len(parts)-1]
-	}
+	slash := strings.LastIndexByte(importPath, '/')
+	name := importPath[slash+1:]
 	// If the last segment of the path is version information, consider the second to last segment as the package name.
 	// (e.g., `math/rand/v2` would be `rand`)
-	if len(parts) > 1 && versioningPackagePattern.MatchString(name) {
-		name = parts[len(parts)-2]
+	if slash >= 0 && versioningPackagePattern.MatchString(name) {
+		parent := importPath[:slash]
+		name = parent[strings.LastIndexByte(parent, '/')+1:]
 	}
 	return name
 }
