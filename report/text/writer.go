@@ -97,16 +97,15 @@ func printCodeSnippet(issue *issue.Issue) string {
 
 // parseLine extract the start and the end line numbers from a issue line
 func parseLine(line string) (int, int) {
-	parts := strings.Split(line, "-")
-	start := parts[0]
-	end := start
-	if len(parts) > 1 {
-		end = parts[1]
-	}
+	start, rest, hasEnd := strings.Cut(line, "-")
 	s, err := strconv.Atoi(start)
 	if err != nil {
 		return -1, -1
 	}
+	if !hasEnd {
+		return s, s
+	}
+	end, _, _ := strings.Cut(rest, "-")
 	e, err := strconv.Atoi(end)
 	if err != nil {
 		return -1, -1

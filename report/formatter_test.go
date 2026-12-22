@@ -741,7 +741,7 @@ var _ = Describe("Formatter", func() {
 			err := CreateReport(buf, "json", false, []string{}, reportInfo)
 			Expect(err).ShouldNot(HaveOccurred())
 
-			var jsonResult map[string]interface{}
+			var jsonResult map[string]any
 			err = json.Unmarshal(buf.Bytes(), &jsonResult)
 			Expect(err).ShouldNot(HaveOccurred())
 		})
@@ -754,7 +754,7 @@ var _ = Describe("Formatter", func() {
 			err := CreateReport(buf, "yaml", false, []string{}, reportInfo)
 			Expect(err).ShouldNot(HaveOccurred())
 
-			var yamlResult map[string]interface{}
+			var yamlResult map[string]any
 			err = yaml.Unmarshal(buf.Bytes(), &yamlResult)
 			Expect(err).ShouldNot(HaveOccurred())
 		})
