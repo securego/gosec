@@ -65,6 +65,7 @@ type RangeAnalyzer struct {
 	ByteRangeCache map[ssa.Value]ByteRange
 	BufferLenCache map[ssa.Value]int64
 	reachStack     []*ssa.BasicBlock
+	reachSeen      []bool
 }
 
 var rangeAnalyzerPool = sync.Pool{
@@ -257,18 +258,45 @@ func (ra *RangeAnalyzer) ResolveRange(v ssa.Value, block *ssa.BasicBlock) *range
 }
 
 // IsReachable returns true if there is a path from the start block to the target block in the CFG.
-// It uses iterative stack-based traversal and the RangeAnalyzer's BlockMap to avoid allocations.
+
 // An optional exclude block can be provided to prevent traversal through it (used to avoid loop back edges).
 func (ra *RangeAnalyzer) IsReachable(start, target *ssa.BasicBlock, exclude ...*ssa.BasicBlock) bool {
 	if start == target {
 		return true
 	}
-	clear(ra.BlockMap)
-	for _, ex := range exclude {
-		ra.BlockMap[ex] = true
+	var blocks []*ssa.BasicBlock
+	if fn := start.Parent(); fn != nil {
+		blocks = fn.Blocks
 	}
-	ra.reachStack = ra.reachStack[:0]
-	ra.reachStack = append(ra.reachStack, start)
+	ra.reachSeen = slices.Grow(ra.reachSeen[:0], len(blocks))[:len(blocks)]
+	clear(ra.reachSeen)
+	clear(ra.BlockMap)
+	// Block indices are local to a function. Synthetic or foreign blocks
+	// must still be tracked by identity, even when their indices collide.
+	visit := func(block *ssa.BasicBlock) bool {
+		if block == nil {
+			return false
+		}
+		if i := block.Index; i >= 0 && i < len(blocks) && blocks[i] == block {
+			if ra.reachSeen[i] {
+				return false
+			}
+			ra.reachSeen[i] = true
+			return true
+		}
+		if ra.BlockMap[block] {
+			return false
+		}
+		ra.BlockMap[block] = true
+		return true
+	}
+	for _, ex := range exclude {
+		visit(ex)
+	}
+	if !visit(start) {
+		return false
+	}
+	ra.reachStack = append(ra.reachStack[:0], start)
 
 	for len(ra.reachStack) > 0 {
 		curr := ra.reachStack[len(ra.reachStack)-1]
@@ -277,13 +305,8 @@ func (ra *RangeAnalyzer) IsReachable(start, target *ssa.BasicBlock, exclude ...*
 		if curr == target {
 			return true
 		}
-		if ra.BlockMap[curr] {
-			continue
-		}
-		ra.BlockMap[curr] = true
-
 		for _, succ := range curr.Succs {
-			if !ra.BlockMap[succ] {
+			if visit(succ) {
 				ra.reachStack = append(ra.reachStack, succ)
 			}
 		}
