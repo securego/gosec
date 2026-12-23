@@ -2,14 +2,14 @@ module github.com/securego/gosec/v2
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/ccojocar/zxcvbn-go v1.0.4
 	github.com/google/uuid v1.6.0
 	github.com/gookit/color v1.6.3
 	github.com/lib/pq v1.12.3
 	github.com/mozilla/tls-observatory v0.0.0-20250923143331-eef96233227e
-	github.com/onsi/ginkgo/v2 v2.39.1
-	github.com/onsi/gomega v1.47.1
+	github.com/onsi/ginkgo/v2 v2.40.1
+	github.com/onsi/gomega v1.47.3
 	github.com/openai/openai-go/v4 v4.15.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/stretchr/testify v1.12.1
@@ -46,9 +46,9 @@ require (
 	github.com/pb33f/ordered-map/v2 v2.3.2 // indirect
 	github.com/standard-webhooks/standard-webhooks/libraries v1.4.2 // indirect
 	github.com/stretchr/objx v0.9.0 // indirect
-	github.com/tidwall/gjson v1.21.3 // indirect
-	github.com/tidwall/match v1.2.0 // indirect
-	github.com/tidwall/pretty v1.3.1 // indirect
+	github.com/tidwall/gjson v1.22.1 // indirect
+	github.com/tidwall/match v1.2.2 // indirect
+	github.com/tidwall/pretty v1.3.2 // indirect
 	github.com/tidwall/sjson v1.2.12 // indirect
 	github.com/xo/terminfo v1.3.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
@@ -62,7 +62,7 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	google.golang.org/api v0.319.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5 // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
