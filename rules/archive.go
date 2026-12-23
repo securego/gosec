@@ -12,14 +12,28 @@ import (
 
 type archive struct {
 	callListRule
-	argTypes []string
+	cleanCalls gosec.CallList
+	argTypes   []string
 }
 
-// getArchiveBaseType returns the underlying type (*archive/zip.File or *archive/tar.Header)
+// entryName strips parentheses and calls such as filepath.Clean, which keep the
+// leading ".." elements of a relative path.
+func (a *archive) entryName(expr ast.Expr, ctx *gosec.Context) ast.Expr {
+	for {
+		expr = ast.Unparen(expr)
+		call := a.cleanCalls.ContainsPkgCallExpr(expr, ctx, false)
+		if call == nil || len(call.Args) != 1 {
+			return expr
+		}
+		expr = call.Args[0]
+	}
+}
+
+// getArchiveBaseType returns the underlying type (e.g. *archive/zip.File or *archive/tar.Header)
 // if the expression is a direct .Name selector on such a type or a variable declared
 // from such a selector (e.g., name := file.Name or var name = file.Name).
-func getArchiveBaseType(expr ast.Expr, ctx *gosec.Context, file *ast.File) types.Type {
-	switch e := expr.(type) {
+func (a *archive) getArchiveBaseType(expr ast.Expr, ctx *gosec.Context, file *ast.File) types.Type {
+	switch e := a.entryName(expr, ctx).(type) {
 	case *ast.SelectorExpr:
 		return ctx.Info.TypeOf(e.X)
 	case *ast.Ident:
@@ -47,7 +61,7 @@ func getArchiveBaseType(expr ast.Expr, ctx *gosec.Context, file *ast.File) types
 				for i, id := range names {
 					if id != nil && id.Pos() == v.Pos() && ctx.Info.ObjectOf(id) == v {
 						if i < len(values) {
-							if sel, ok := values[i].(*ast.SelectorExpr); ok {
+							if sel, ok := a.entryName(values[i], ctx).(*ast.SelectorExpr); ok {
 								baseType = ctx.Info.TypeOf(sel.X)
 							}
 						}
@@ -69,7 +83,7 @@ func (a *archive) Match(n ast.Node, ctx *gosec.Context) (*issue.Issue, error) {
 		// All relevant variables are local (archive extraction context), so inspect the file containing the call
 		file := gosec.ContainingFile(node, ctx)
 		for _, arg := range node.Args {
-			if baseType := getArchiveBaseType(arg, ctx, file); baseType != nil {
+			if baseType := a.getArchiveBaseType(arg, ctx, file); baseType != nil {
 				if slices.Contains(a.argTypes, baseType.String()) {
 					return ctx.NewIssue(n, a.ID(), a.What, a.Severity, a.Confidence), nil
 				}
@@ -83,8 +97,14 @@ func (a *archive) Match(n ast.Node, ctx *gosec.Context) (*issue.Issue, error) {
 func NewArchive(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	rule := &archive{
 		callListRule: newCallListRule(id, "File traversal when extracting zip/tar archive", issue.Medium, issue.High),
-		argTypes:     []string{"*archive/zip.File", "*archive/tar.Header"},
+		cleanCalls:   gosec.NewCallList(),
+		argTypes: []string{
+			"*archive/zip.File", "*archive/zip.FileHeader", "archive/zip.FileHeader",
+			"*archive/tar.Header",
+		},
 	}
+	rule.cleanCalls.AddAll("path/filepath", "Clean", "FromSlash", "ToSlash")
+	rule.cleanCalls.Add("path", "Clean")
 	rule.Add("path/filepath", "Join").Add("path", "Join")
 	return rule, []ast.Node{(*ast.CallExpr)(nil)}
 }
