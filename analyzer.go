@@ -636,7 +636,7 @@ func (gosec *Analyzer) checkAnalyzers(pkg *packages.Package, allIgnores ignores)
 		gosec.logger.Print(errMessage)
 		return nil, &Metrics{}
 	}
-	return gosec.checkAnalyzersWithSSA(pkg, ssaResult, allIgnores)
+	return gosec.runWithCache(pkg, ssaResult, allIgnores, ssautil.NewLocalCache(ssaResult))
 }
 
 // CheckAnalyzersWithSSA runs analyzers on a given package using an existing SSA result.
@@ -648,7 +648,10 @@ func (gosec *Analyzer) CheckAnalyzersWithSSA(pkg *packages.Package, ssaResult *b
 
 // checkAnalyzersWithSSA runs analyzers on a given package using an existing SSA result (Stateless API).
 func (gosec *Analyzer) checkAnalyzersWithSSA(pkg *packages.Package, ssaResult *buildssa.SSA, allIgnores ignores) ([]*issue.Issue, *Metrics) {
-	sharedCache := ssautil.NewPackageAnalysisCache(ssaResult)
+	return gosec.runWithCache(pkg, ssaResult, allIgnores, ssautil.NewPackageAnalysisCache(ssaResult))
+}
+
+func (gosec *Analyzer) runWithCache(pkg *packages.Package, ssaResult *buildssa.SSA, allIgnores ignores, sharedCache *ssautil.PackageAnalysisCache) ([]*issue.Issue, *Metrics) {
 	ssaAnalyzerResult := &ssautil.SSAAnalyzerResult{
 		Config: gosec.Config(),
 		Logger: gosec.logger,
