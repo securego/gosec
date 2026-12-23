@@ -242,4 +242,29 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "static/index.html")
 }
 `}, 0, gosec.NewConfig()},
+	// True positive: directory listing with user-controlled path
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"os"
+)
+
+func listHandler(r *http.Request) {
+	os.ReadDir(r.URL.Query().Get("dir"))
+}
+`}, 1, gosec.NewConfig()},
+	// True negative: directory listing with hardcoded path
+	{[]string{`
+package main
+
+import (
+	"os"
+)
+
+func safeList() {
+	os.ReadDir("/var/log")
+}
+`}, 0, gosec.NewConfig()},
 }
