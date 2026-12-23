@@ -247,6 +247,22 @@ func main() {
 		}
 	})
 
+	It("reports a write failure when stdout is closed", func() {
+		r, w, err := os.Pipe()
+		Expect(err).NotTo(HaveOccurred())
+		defer func() { Expect(r.Close()).To(Succeed()) }()
+		func() {
+			out, stderr := os.Stdout, os.Stderr
+			defer func() { os.Stdout, os.Stderr = out, stderr }()
+			os.Stdout, os.Stderr = tempFile, w // The fixture file is already closed.
+			dumpAst(tempFile.Name())
+		}()
+		Expect(w.Close()).To(Succeed())
+		message, err := io.ReadAll(r)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(message)).To(ContainSubstring("Unable to print AST for " + tempFile.Name()))
+	})
+
 	It("should dump AST for valid file", func() {
 		// Capture stdout
 		old := os.Stdout

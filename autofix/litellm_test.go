@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -84,6 +85,31 @@ func newFakeLiteLLMProxy(t *testing.T, p *fakeLiteLLMProxy) *httptest.Server {
 	server := httptest.NewServer(p.handler(t))
 	t.Cleanup(server.Close)
 	return server
+}
+
+type modelListTransport struct{ body io.ReadCloser }
+
+func (tr modelListTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: tr.body}, nil
+}
+
+type closeErrorBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *closeErrorBody) Close() error {
+	b.closed = true
+	return io.ErrClosedPipe
+}
+
+func TestListLiteLLMModelsPreservesResultOnCloseError(t *testing.T) {
+	body := &closeErrorBody{Reader: strings.NewReader("{\"data\":[{\"id\":\"model-a\"}]}")}
+	client := &http.Client{Transport: modelListTransport{body: body}}
+	models, err := listLiteLLMModels(t.Context(), client, "https://proxy.example/v1", "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"model-a"}, models)
+	assert.True(t, body.closed)
 }
 
 func TestParseLiteLLMModel(t *testing.T) {
