@@ -1801,8 +1801,6 @@ func main() {
 `}, 1, gosec.NewConfig()},
 
 
-
-
 	{[]string{`package main
 import (
 "fmt"
