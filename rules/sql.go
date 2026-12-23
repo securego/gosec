@@ -562,12 +562,74 @@ func formatString(expr ast.Expr, ctx *gosec.Context) (string, bool) {
 	return gosec.ConcatString(expr, ctx)
 }
 
+// isSafeSprintArg reports whether an argument to fmt.Sprint or
+// fmt.Sprintln cannot inject SQL syntax into the resulting string.
+// Quoted identifiers, constants and other resolvable values, safe
+// conversions and safe text are all fine, as are plain numeric and
+// boolean values, which render without any quoting characters.
+// Numeric or boolean types with String, Error or Format methods are
+// not safe, because Sprint would call those methods instead.
+func (s *sqlStrFormat) isSafeSprintArg(arg ast.Expr, ctx *gosec.Context) bool {
+	if s.noIssueQuoted.ContainsPkgCallExpr(arg, ctx, true) != nil ||
+		gosec.TryResolve(arg, ctx) || isSafeConversion(arg, ctx) ||
+		isSafeText(arg, ctx) {
+		return true
+	}
+	if ctx.Info == nil {
+		return false
+	}
+	tv, ok := ctx.Info.Types[arg]
+	if !ok || tv.Type == nil {
+		return false
+	}
+	basic, ok := tv.Type.Underlying().(*types.Basic)
+	if !ok || basic.Info()&(types.IsNumeric|types.IsBoolean) == 0 {
+		return false
+	}
+	methods := types.NewMethodSet(tv.Type)
+	return methods.Lookup(nil, "String") == nil &&
+		methods.Lookup(nil, "Error") == nil &&
+		methods.Lookup(nil, "Format") == nil
+}
+
+// checkSprint handles fmt.Sprint and fmt.Sprintln, which take no
+// format string and therefore have no % verb for checkFormatting to
+// inspect. A call is flagged when one of its constant arguments
+// contains SQL and another argument is not known to be safe.
+func (s *sqlStrFormat) checkSprint(node *ast.CallExpr, ctx *gosec.Context) *issue.Issue {
+	hasSQL := false
+	hasUnsafe := false
+	for _, arg := range node.Args {
+		if str, ok := formatString(arg, ctx); ok &&
+			gosec.RegexMatchWithCache(sqlRegexp, str) {
+			hasSQL = true
+		}
+		if !s.isSafeSprintArg(arg, ctx) {
+			hasUnsafe = true
+		}
+	}
+	if hasSQL && hasUnsafe {
+		return ctx.NewIssue(node, s.ID(), s.What, s.Severity, s.Confidence)
+	}
+	return nil
+}
+
 // checkFormatting checks if a formatting call builds a risky SQL query.
 func (s *sqlStrFormat) checkFormatting(n ast.Node, ctx *gosec.Context) *issue.Issue {
 	// argIndex changes the function argument which gets matched to the regex
 	argIndex := 0
 	// Code that does not compile can call fmt.Fprintf with too few arguments.
 	if node := s.fmtCalls.ContainsPkgCallExpr(n, ctx, false); node != nil && len(node.Args) > 0 {
+		switch fn := node.Fun.(type) {
+		case *ast.SelectorExpr:
+			if fn.Sel.Name == "Sprint" || fn.Sel.Name == "Sprintln" {
+				return s.checkSprint(node, ctx)
+			}
+		case *ast.Ident:
+			if fn.Name == "Sprint" || fn.Name == "Sprintln" {
+				return s.checkSprint(node, ctx)
+			}
+		}
 		// if the function is fmt.Fprintf, search for SQL statement in Args[1] instead
 		if sel, ok := node.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Fprintf" {
 			// if os.Stderr or os.Stdout is in Arg[0], mark as no issue

@@ -954,4 +954,148 @@ func main() {
 	defer rows.Close()
 }
 `}, 0, gosec.NewConfig()},
+
+	{
+		Code: []string{`
+package main
+
+import (
+    "database/sql"
+    "fmt"
+    "os"
+)
+
+func main() {
+    db, _ := sql.Open("mysql", "user:pass@/dbname")
+    user := os.Args[1]
+    query := fmt.Sprint("SELECT * FROM users WHERE name = '", user, "'")
+    db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+    "database/sql"
+    "fmt"
+    "os"
+)
+
+func main() {
+    db, _ := sql.Open("mysql", "user:pass@/dbname")
+    db.Query(fmt.Sprintln("SELECT * FROM users WHERE name =", os.Args[1]))
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+    "database/sql"
+    "fmt"
+    "strconv"
+
+    "github.com/lib/pq"
+)
+
+func main() {
+    db, _ := sql.Open("mysql", "user:pass@/dbname")
+    const table = "users"
+    limit := 10
+    active := true
+    query := fmt.Sprint("SELECT * FROM ", pq.QuoteIdentifier(table),
+        " WHERE active = ", active, " LIMIT ", strconv.Itoa(limit),
+        " OFFSET ", 0)
+    db.Query(query)
+}
+`},
+		Errors: 0,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+    "fmt"
+    "os"
+)
+
+func main() {
+    fmt.Println(fmt.Sprint("Hello ", os.Args[1]))
+    fmt.Println(fmt.Sprintln("Hello", os.Args[1]))
+}
+`},
+		Errors: 0,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	. "fmt"
+)
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	var user string
+	query := Sprint("SELECT * FROM users WHERE name = '", user, "'")
+	db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+)
+
+type userID int
+
+func (userID) String() string { return "1 OR 1=1" }
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	var id userID
+	query := fmt.Sprint("SELECT * FROM users WHERE id = ", id)
+	db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+)
+
+func userInput() string { return "x" }
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	query := fmt.Sprint("SELECT * FROM users WHERE name = '", userInput, "'")
+	db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
 }
