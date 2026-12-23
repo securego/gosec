@@ -144,6 +144,64 @@ var _ = Describe("Call List", func() {
 		Expect(matched).Should(Equal(1))
 	})
 
+	// countPkgCalls reports how many call expressions in source match the
+	// call list as calls of an imported package.
+	countPkgCalls := func(source string) int {
+		pkg := testutils.NewTestPackage()
+		defer pkg.Close()
+		pkg.AddFile("main.go", source)
+
+		ctx := pkg.CreateContext("main.go")
+
+		matched := 0
+		v := testutils.NewMockVisitor()
+		v.Context = ctx
+		v.Callback = func(n ast.Node, ctx *gosec.Context) bool {
+			if _, ok := n.(*ast.CallExpr); ok && calls.ContainsPkgCallExpr(n, ctx, false) != nil {
+				matched++
+			}
+			return true
+		}
+		ast.Walk(v, ctx.Root)
+		return matched
+	}
+
+	It("should match a call to a function of a dot-imported package", func() {
+		calls.Add("os/exec", "Command")
+
+		Expect(countPkgCalls(`
+package main
+
+import (
+	"os"
+	. "os/exec"
+)
+
+func main() {
+	_ = Command(os.Args[1]).Run()
+}
+`)).Should(Equal(1))
+	})
+
+	It("should not match a function of the analyzed package named like an imported one", func() {
+		calls.Add("math/rand", "Intn")
+
+		Expect(countPkgCalls(`
+package rand
+
+import "math/rand"
+
+func Intn(n int) int {
+	return n - 1
+}
+
+func Pick(n int) int {
+	rand.Shuffle(n, func(int, int) {})
+	return Intn(n)
+}
+`)).Should(BeZero())
+	})
+
 	It("should match a call expression", func() {
 		// Create file to be scanned
 		pkg := testutils.NewTestPackage()

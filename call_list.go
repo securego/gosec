@@ -83,12 +83,23 @@ func (c CallList) ContainsPkgCallExpr(n ast.Node, ctx *Context, stripVendor bool
 	// 2. A full name if a structure function is called (TypeOf(expr)).
 	// E.g., "math/big.Rat" if called function of Rat structure from math/big.
 	if !strings.ContainsRune(selector, '.') {
-		// Use only explicit path (optionally strip vendor path prefix) to reduce conflicts
-		path, ok := GetImportPath(selector, ctx)
-		if !ok {
-			return nil
+		if declaring := unqualifiedCalleePackage(n, ctx); declaring != nil {
+			// An unqualified call carries the name of the analyzed package,
+			// which says nothing about where the callee comes from. A function
+			// of the analyzed package is never a package call; any other
+			// callee is in scope through a dot import.
+			if declaring == ctx.Pkg {
+				return nil
+			}
+			selector = declaring.Path()
+		} else {
+			// Use only explicit path (optionally strip vendor path prefix) to reduce conflicts
+			path, ok := GetImportPath(selector, ctx)
+			if !ok {
+				return nil
+			}
+			selector = path
 		}
-		selector = path
 	}
 
 	if stripVendor {

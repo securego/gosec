@@ -62,6 +62,15 @@ func MatchCallByPackage(n ast.Node, c *Context, pkg string, names ...string) (*a
 		if err != nil {
 			return nil, false
 		}
+		// An unqualified call carries the name of the analyzed package, so it
+		// is matched on the package that declares the callee: never the
+		// analyzed package itself, only a package it dot-imports.
+		if declaring := unqualifiedCalleePackage(callExpr, c); declaring != nil {
+			if declaring != c.Pkg && declaring.Path() == pkg && slices.Contains(names, callName) {
+				return callExpr, true
+			}
+			return nil, false
+		}
 		for _, in := range importedNames {
 			if packageName != in {
 				continue
@@ -248,6 +257,29 @@ func getCallInfo(n ast.Node, ctx *Context) (string, string, error) {
 		}
 	}
 	return "", "", errors.New("unable to determine call info")
+}
+
+// unqualifiedCalleePackage returns the package that declares the callee of a
+// call written without a qualifier, as in Command(arg). That is either the
+// analyzed package or a package brought into scope by a dot import, and only
+// type information tells the two apart.
+//
+// It returns nil for any other call, for builtins and when the callee cannot
+// be resolved.
+func unqualifiedCalleePackage(n ast.Node, ctx *Context) *types.Package {
+	call, ok := n.(*ast.CallExpr)
+	if !ok || ctx.Info == nil {
+		return nil
+	}
+	ident, ok := call.Fun.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	obj := ctx.Info.Uses[ident]
+	if obj == nil {
+		return nil
+	}
+	return obj.Pkg()
 }
 
 // GetCallStringArgsValues returns the values of strings arguments if they can be resolved

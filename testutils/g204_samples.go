@@ -437,4 +437,53 @@ func main() {
 	_ = osexec.CommandContext(context.Background(), "sh", "-c", os.Getenv("CMD")).Run()
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+// variable arguments are still reported when os/exec is dot-imported
+package main
+
+import (
+	"os"
+	. "os/exec"
+)
+
+func main() {
+	_ = Command(os.Args[1]).Run()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// constant arguments stay clean when os/exec is dot-imported
+package main
+
+import (
+	. "os/exec"
+)
+
+func main() {
+	_ = Command("ls", "-l").Run()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// a function of the analyzed package is not os/exec.Command, even when the
+// package is itself named exec
+package exec
+
+import (
+	"os"
+	"os/exec"
+)
+
+// Command describes a command without running it.
+func Command(name string) string {
+	return "echo " + name
+}
+
+func Describe() string {
+	name := os.Getenv("NAME")
+	return Command(name)
+}
+
+func Path() (string, error) {
+	return exec.LookPath("ls")
+}
+`}, 0, gosec.NewConfig()},
 }
