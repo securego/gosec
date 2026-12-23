@@ -572,4 +572,46 @@ func main() {
 	net.Listen("unix"+os.Getenv("SUFFIX"), "[::]:2000")
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+// Bind to all interfaces with an address from net.JoinHostPort
+package main
+
+import (
+	"context"
+	"net"
+	"os"
+)
+
+func main() {
+	port := os.Getenv("PORT")
+	net.Listen("tcp", net.JoinHostPort("0.0.0.0", port))
+	net.Listen("tcp", net.JoinHostPort("", port))
+	addr := net.JoinHostPort("::", "2000")
+	net.ListenPacket("udp", addr)
+	var lc net.ListenConfig
+	lc.Listen(context.Background(), "tcp", net.JoinHostPort("0.0.0.0", port))
+	tcpAddr, _ := net.ResolveTCPAddr("tcp", net.JoinHostPort("", port))
+	net.ListenTCP("tcp", tcpAddr)
+}
+`}, 5, gosec.NewConfig()},
+	{[]string{`
+// net.JoinHostPort with a specific or an unknown host (no issue)
+package main
+
+import (
+	"net"
+	"os"
+)
+
+func main() {
+	port := os.Getenv("PORT")
+	net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
+	net.Listen("tcp", net.JoinHostPort("::1", port))
+	net.Listen("tcp", net.JoinHostPort(os.Getenv("HOST"), port))
+	net.Listen("tcp", net.JoinHostPort(""+os.Getenv("HOST"), port))
+	addr := net.JoinHostPort("localhost", port)
+	addr = net.JoinHostPort(addr, port)
+	net.Listen("tcp", addr)
+}
+`}, 0, gosec.NewConfig()},
 }
