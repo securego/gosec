@@ -247,7 +247,7 @@ func (r *credentials) isHighEntropyString(str string) bool {
 }
 
 // PEM private keys skip the entropy check, which would only see their fixed "-----BEGIN" header.
-func (r *credentials) shouldMatchSecretPatterns(val string) bool {
+func (r *credentials) passesPatternEntropy(val string) bool {
 	return r.ignoreEntropy || r.isHighEntropyString(val) ||
 		(strings.Contains(val, "-----BEGIN ") && strings.Contains(val, "PRIVATE KEY"))
 }
@@ -266,8 +266,9 @@ func (r *credentials) isSecretPattern(str string) (bool, string) {
 		secretRes := res.(secretResult)
 		return secretRes.ok, secretRes.patternName
 	}
+	// Cache the combined result, not a second entry per regexp and string.
 	for _, pattern := range secretsPatterns {
-		if gosec.RegexMatchWithCache(pattern.regexp, str) {
+		if pattern.regexp.MatchString(str) {
 			gosec.GlobalCache.Add(key, secretResult{true, pattern.name})
 			return true, pattern.name
 		}
@@ -328,10 +329,8 @@ func (r *credentials) matchAssign(assign *ast.AssignStmt, ctx *gosec.Context) (*
 			continue
 		}
 
-		if r.shouldMatchSecretPatterns(val) {
-			if ok, patternName := r.isSecretPattern(val); ok {
-				return ctx.NewIssue(assign, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
-			}
+		if ok, patternName := r.isSecretPattern(val); ok && r.passesPatternEntropy(val) {
+			return ctx.NewIssue(assign, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
 		}
 	}
 	return nil, nil
@@ -357,10 +356,8 @@ func (r *credentials) matchValueSpec(valueSpec *ast.ValueSpec, ctx *gosec.Contex
 	// Now that no variable names have been matched, match the actual values to find any creds
 	for _, ident := range valueSpec.Values {
 		if val, err := gosec.GetString(ident); err == nil {
-			if r.shouldMatchSecretPatterns(val) {
-				if ok, patternName := r.isSecretPattern(val); ok {
-					return ctx.NewIssue(valueSpec, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
-				}
+			if ok, patternName := r.isSecretPattern(val); ok && r.passesPatternEntropy(val) {
+				return ctx.NewIssue(valueSpec, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
 			}
 		}
 	}
@@ -394,10 +391,8 @@ func (r *credentials) matchEqualityCheck(binaryExpr *ast.BinaryExpr, ctx *gosec.
 
 		if ok && identStrConst.Kind == token.STRING {
 			s, _ := gosec.GetString(identStrConst)
-			if r.shouldMatchSecretPatterns(s) {
-				if ok, patternName := r.isSecretPattern(s); ok {
-					return ctx.NewIssue(binaryExpr, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
-				}
+			if ok, patternName := r.isSecretPattern(s); ok && r.passesPatternEntropy(s) {
+				return ctx.NewIssue(binaryExpr, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
 			}
 		}
 	}
@@ -431,10 +426,8 @@ func (r *credentials) matchCompositeLit(lit *ast.CompositeLit, ctx *gosec.Contex
 
 			// Separately check value for specific secret patterns (regardless of key)
 			if val, err := gosec.GetString(kv.Value); err == nil {
-				if r.shouldMatchSecretPatterns(val) {
-					if ok, patternName := r.isSecretPattern(val); ok {
-						return ctx.NewIssue(lit, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
-					}
+				if ok, patternName := r.isSecretPattern(val); ok && r.passesPatternEntropy(val) {
+					return ctx.NewIssue(lit, r.ID(), fmt.Sprintf("%s: %s", r.What, patternName), r.Severity, r.Confidence), nil
 				}
 			}
 		}
