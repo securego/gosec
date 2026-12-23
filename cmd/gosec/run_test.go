@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/securego/gosec/v2/cmd/vflag"
@@ -101,6 +102,45 @@ func main() {
 	}
 }
 
+func TestRun_QuietReportsPackageErrors(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/demo\n\ngo 1.22\n")
+	writeFile(t, filepath.Join(dir, "main.go"), "package main\n\nfunc main() {\n\tmissing()\n}\n")
+	out := filepath.Join(t.TempDir(), "report.txt")
+
+	code := runInSubprocess(t, "recursive-quiet", "GOSEC_RUN_DIR="+dir, "GOSEC_RUN_OUT="+out)
+	if code != exitFailure {
+		t.Fatalf("unexpected exit code: got %d want %d", code, exitFailure)
+	}
+
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("failed to read report: %v", err)
+	}
+	if !strings.Contains(string(raw), "undefined: missing") {
+		t.Fatalf("expected the package error in the report, got %s", raw)
+	}
+}
+
+func TestRun_QuietWritesNoReportWhenClean(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/demo\n\ngo 1.22\n")
+	writeFile(t, filepath.Join(dir, "main.go"), "package main\n\nfunc main() {}\n")
+	out := filepath.Join(t.TempDir(), "report.txt")
+
+	code := runInSubprocess(t, "recursive-quiet", "GOSEC_RUN_DIR="+dir, "GOSEC_RUN_OUT="+out)
+	if code != exitSuccess {
+		t.Fatalf("unexpected exit code: got %d want %d", code, exitSuccess)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected no report, got %v", err)
+	}
+}
+
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -182,6 +222,12 @@ func TestRunHelperProcess(t *testing.T) {
 		os.Args = []string{"gosec", "/definitely/not/a/path"}
 	case "flag-after-package":
 		os.Args = []string{"gosec", ".", "-fmt=json"}
+	case "recursive-quiet":
+		if err := os.Chdir(os.Getenv("GOSEC_RUN_DIR")); err != nil {
+			os.Exit(2)
+		}
+		*flagRecursive = true
+		*flagOutput = os.Getenv("GOSEC_RUN_OUT")
 	case "recursive-sarif":
 		if err := os.Chdir(os.Getenv("GOSEC_RUN_DIR")); err != nil {
 			os.Exit(2)
