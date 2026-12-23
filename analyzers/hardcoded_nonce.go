@@ -40,14 +40,17 @@ const defaultIssueDescription = "Use of hardcoded IV/nonce for encryption"
 // Note: We only track encryption functions, not decryption functions (like NewCBCDecrypter, NewCFBDecrypter, etc.)
 // because decryption must use the same nonce as encryption, which will naturally appear as a known/hardcoded value.
 var tracked = map[string][]int{
-	aeadSealMethod:                  {4, 1},
-	"crypto/cipher.NewCBCEncrypter": {2, 1},
-	"crypto/cipher.NewCFBEncrypter": {2, 1},
-	"crypto/cipher.NewCTREncrypter": {2, 1},
-	"crypto/cipher.NewCTR":          {2, 1},
-	"crypto/cipher.NewOFB":          {2, 1},
-	"crypto/cipher.NewCFB":          {2, 1},
-	"crypto/cipher.NewCBC":          {2, 1},
+	aeadSealMethod:                                           {4, 1},
+	"crypto/cipher.NewCBCEncrypter":                          {2, 1},
+	"crypto/cipher.NewCFBEncrypter":                          {2, 1},
+	"crypto/cipher.NewCTREncrypter":                          {2, 1},
+	"crypto/cipher.NewCTR":                                   {2, 1},
+	"crypto/cipher.NewOFB":                                   {2, 1},
+	"crypto/cipher.NewCFB":                                   {2, 1},
+	"crypto/cipher.NewCBC":                                   {2, 1}, 
+	"golang.org/x/crypto/nacl/secretbox.Seal":                {4, 2}, 
+	"golang.org/x/crypto/nacl/box.Seal":                      {5, 2}, 
+	"golang.org/x/crypto/chacha20.NewUnauthenticatedCipher": {2, 1}, // Open counterparts intentionally not tracked
 }
 
 var dynamicFuncs = map[string]bool{
