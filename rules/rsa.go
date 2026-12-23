@@ -20,6 +20,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"math"
 
 	"github.com/securego/gosec/v2"
 	"github.com/securego/gosec/v2/issue"
@@ -69,10 +70,10 @@ func rsaKeyBits(expr ast.Expr, c *gosec.Context) (int64, bool) {
 	return bits, err == nil
 }
 
-// assignedAfterDecl reports whether the local variable ident refers to may
+// assignedAfterDecl reports whether the variable ident refers to may
 // change after its declaration: it is assigned again, incremented or
 // decremented, used as a range variable, or has its address taken. Only the
-// variable's scope is searched, since nothing outside it can name it.
+// variable's scope is searched: its block, or the files of its package.
 func assignedAfterDecl(ident *ast.Ident, c *gosec.Context) bool {
 	v, ok := c.Info.Uses[ident].(*types.Var)
 	if !ok {
@@ -82,13 +83,18 @@ func assignedAfterDecl(ident *ast.Ident, c *gosec.Context) bool {
 	if file == nil {
 		return true
 	}
+	files := []*ast.File{file}
 	start, end := v.Parent().Pos(), v.Parent().End()
+	if v.Parent() == v.Pkg().Scope() {
+		// A package scope has no position, and any file of the package can change v.
+		files, start, end = c.PkgFiles, token.NoPos, token.Pos(math.MaxInt)
+	}
 	refersToV := func(e ast.Expr) bool {
 		id, ok := ast.Unparen(e).(*ast.Ident)
 		return ok && c.Info.Uses[id] == v
 	}
 	changed := false
-	ast.Inspect(file, func(n ast.Node) bool {
+	inspect := func(n ast.Node) bool {
 		if changed || n == nil || n.End() < start || n.Pos() > end {
 			return false
 		}
@@ -105,7 +111,10 @@ func assignedAfterDecl(ident *ast.Ident, c *gosec.Context) bool {
 			changed = n.Op == token.AND && refersToV(n.X)
 		}
 		return !changed
-	})
+	}
+	for _, f := range files {
+		ast.Inspect(f, inspect)
+	}
 	return changed
 }
 
