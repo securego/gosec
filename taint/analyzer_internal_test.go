@@ -9,6 +9,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -677,6 +678,37 @@ func TestTaintAnalysisSortsCallerEdgesWhenCapIsReached(t *testing.T) {
 	results := analyzer.Analyze(prog, []*ssa.Function{logFn})
 	if len(results) != 1 {
 		t.Fatalf("expected one taint result after sorting caller edges at the cap, got %d", len(results))
+	}
+}
+
+func TestSortedCallerEdgesStableCopy(t *testing.T) {
+	prog, logFn := buildWideCallerTaintFixture(t, 1, false)
+	node := cha.CallGraph(prog).Nodes[logFn]
+	if node == nil {
+		t.Fatal("expected call graph node for logIt")
+	}
+	if len(node.In) < 2 {
+		t.Fatalf("expected at least two incoming edges, got %d", len(node.In))
+	}
+	edges := node.In
+	first, last := edges[0], edges[1]
+	if first.Site.Pos() > last.Site.Pos() {
+		first, last = last, first
+	}
+	tie := *first
+	missingSite := &callgraph.Edge{Caller: first.Caller}
+	missingCaller := &callgraph.Edge{}
+	in := []*callgraph.Edge{last, &tie, first, missingSite, missingCaller}
+	original := slices.Clone(in)
+	want := []*callgraph.Edge{missingCaller, missingSite, &tie, first, last}
+	got := sortedCallerEdges(in)
+	if !slices.Equal(got, want) || !slices.Equal(in, original) {
+		t.Fatal("expected a stable copy ordered by caller and position")
+	}
+	single := sortedCallerEdges(in[:1])
+	single[0] = nil
+	if in[0] != last {
+		t.Fatal("single-edge result aliases the input")
 	}
 }
 
