@@ -683,7 +683,14 @@ func TestTaintAnalysisSortsCallerEdgesWhenCapIsReached(t *testing.T) {
 
 func TestSortedCallerEdgesStableCopy(t *testing.T) {
 	prog, logFn := buildWideCallerTaintFixture(t, 1, false)
-	edges := cha.CallGraph(prog).Nodes[logFn].In
+	node := cha.CallGraph(prog).Nodes[logFn]
+	if node == nil {
+		t.Fatal("expected call graph node for logIt")
+	}
+	if len(node.In) < 2 {
+		t.Fatalf("expected at least two incoming edges, got %d", len(node.In))
+	}
+	edges := node.In
 	first, last := edges[0], edges[1]
 	if first.Site.Pos() > last.Site.Pos() {
 		first, last = last, first
