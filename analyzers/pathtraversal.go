@@ -46,6 +46,7 @@ func PathTraversal() taint.Config {
 			{Package: "os", Method: "OpenFile"},
 			{Package: "os", Method: "Create"},
 			{Package: "os", Method: "ReadFile"},
+			{Package: "os", Method: "ReadDir"},
 			{Package: "os", Method: "WriteFile"},
 			{Package: "os", Method: "Remove"},
 			{Package: "os", Method: "RemoveAll"},
