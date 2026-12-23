@@ -391,12 +391,27 @@ func (gosec *Analyzer) loadBatch(paths, buildTags []string) map[string][]*packag
 		modules[module] = append(modules[module], dir)
 		requested[dir] = path
 	}
-	var loaded map[string][]*packages.Package
+	var loads errgroup.Group
+	loads.SetLimit(max(1, gosec.concurrency))
+	groups := make([]map[string][]*packages.Package, len(modules))
+	n := 0
 	for root, dirs := range modules {
 		if len(dirs) < 2 {
 			continue
 		}
-		group := gosec.loadModule(root, dirs, buildTags, requested)
+		if len(modules) == 1 {
+			return gosec.loadModule(root, dirs, buildTags, requested)
+		}
+		group := &groups[n]
+		n++
+		loads.Go(func() error {
+			*group = gosec.loadModule(root, dirs, buildTags, requested)
+			return nil
+		})
+	}
+	_ = loads.Wait()
+	var loaded map[string][]*packages.Package
+	for _, group := range groups[:n] {
 		if loaded == nil {
 			loaded = group
 		} else {
