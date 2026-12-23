@@ -16,6 +16,7 @@
 package goanalysis
 
 import (
+	"errors"
 	"fmt"
 	"go/token"
 	"io"
@@ -172,9 +173,8 @@ func buildFilters[T any](include, exclude string, newFilter func(bool, ...string
 
 // parseRuleIDs parses a comma-separated list of rule IDs
 func parseRuleIDs(s string) []string {
-	parts := strings.Split(s, ",")
-	ids := make([]string, 0, len(parts))
-	for _, p := range parts {
+	ids := make([]string, 0, strings.Count(s, ",")+1)
+	for p := range strings.SplitSeq(s, ",") {
 		if id := strings.TrimSpace(p); id != "" {
 			ids = append(ids, id)
 		}
@@ -192,7 +192,7 @@ func parseScore(s string) (issue.Score, error) {
 	case "low":
 		return issue.Low, nil
 	default:
-		return issue.Low, fmt.Errorf("must be low, medium, or high")
+		return issue.Low, errors.New("must be low, medium, or high")
 	}
 }
 

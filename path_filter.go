@@ -46,7 +46,7 @@ func NewPathExclusionFilter(rules []PathExcludeRule) (*PathExclusionFilter, erro
 			return nil, fmt.Errorf("exclude-rules[%d]: invalid path regex %q: %w", i, rule.Path, err)
 		}
 
-		ruleSet := make(map[string]bool)
+		ruleSet := make(map[string]bool, len(rule.Rules))
 		excludeAll := false
 
 		for _, ruleID := range rule.Rules {
@@ -196,18 +196,18 @@ func (f *PathExclusionFilter) String() string {
 		return "PathExclusionFilter{empty}"
 	}
 
-	var parts []string
+	parts := make([]string, 0, len(f.rules))
 	for _, rule := range f.rules {
 		if rule.excludeAll {
-			parts = append(parts, fmt.Sprintf("%s:*", rule.original.Path))
+			parts = append(parts, rule.original.Path+":*")
 		} else {
 			ruleIDs := make([]string, 0, len(rule.ruleSet))
 			for id := range rule.ruleSet {
 				ruleIDs = append(ruleIDs, id)
 			}
-			parts = append(parts, fmt.Sprintf("%s:[%s]", rule.original.Path, strings.Join(ruleIDs, ",")))
+			parts = append(parts, rule.original.Path+":["+strings.Join(ruleIDs, ",")+"]")
 		}
 	}
 
-	return fmt.Sprintf("PathExclusionFilter{%s}", strings.Join(parts, "; "))
+	return "PathExclusionFilter{" + strings.Join(parts, "; ") + "}"
 }
