@@ -165,7 +165,7 @@ func (s *walkSymlinkRaceState) addIssue(pos token.Pos) {
 	if _, exists := s.issuesByPos[pos]; exists {
 		return
 	}
-	s.issuesByPos[pos] = newIssue(s.Pass.Analyzer.Name, msgWalkSymlinkRace, s.Pass.Fset, pos, issue.High, issue.Medium)
+	s.issuesByPos[pos] = newIssue(s.Pass, msgWalkSymlinkRace, pos, issue.High, issue.Medium)
 }
 
 func walkCallbackArgIndex(common *ssa.CallCommon) (int, bool) {

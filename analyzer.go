@@ -147,6 +147,7 @@ type Context struct {
 	Ignores      ignores
 	PassedValues map[string]any
 	callCache    map[ast.Node]callInfo
+	snippets     *issue.SnippetCache
 }
 
 // GetFileAtNodePos returns the file at the node position in the file set available in the context.
@@ -158,7 +159,7 @@ func (ctx *Context) GetFileAtNodePos(node ast.Node) *token.File {
 func (ctx *Context) NewIssue(node ast.Node, ruleID, desc string,
 	severity, confidence issue.Score,
 ) *issue.Issue {
-	return issue.New(ctx.GetFileAtNodePos(node), node, ruleID, desc, severity, confidence)
+	return ctx.snippets.New(ctx.GetFileAtNodePos(node), node, ruleID, desc, severity, confidence)
 }
 
 // Metrics used when reporting information about a scanning run.
@@ -521,6 +522,7 @@ func (gosec *Analyzer) checkRules(pkg *packages.Package) ([]*issue.Issue, *Metri
 		pkgRuleset = &rs
 	}
 
+	snippets := new(issue.SnippetCache)
 	visitor := &astVisitor{
 		gosec:             gosec,
 		ruleset:           pkgRuleset,
@@ -564,6 +566,7 @@ func (gosec *Analyzer) checkRules(pkg *packages.Package) ([]*issue.Issue, *Metri
 			Imports:      NewImportTracker(),
 			PassedValues: make(map[string]any),
 			callCache:    callCache,
+			snippets:     snippets,
 		}
 
 		visitor.context = ctx

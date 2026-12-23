@@ -7,6 +7,8 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/buildssa"
+
+	"github.com/securego/gosec/v2/issue"
 )
 
 var (
@@ -17,10 +19,11 @@ var (
 // SSAAnalyzerResult contains various information returned by the
 // SSA analysis along with some configuration
 type SSAAnalyzerResult struct {
-	Config map[string]any
-	Logger *log.Logger
-	SSA    *buildssa.SSA
-	Shared *PackageAnalysisCache
+	Config   map[string]any
+	Logger   *log.Logger
+	SSA      *buildssa.SSA
+	Shared   *PackageAnalysisCache
+	Snippets issue.SnippetCache
 }
 
 // GetSSAResult retrieves the SSA result from analysis pass

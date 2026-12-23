@@ -219,10 +219,8 @@ func runSliceBounds(pass *analysis.Pass) (result any, err error) {
 									for _, s := range violations {
 										switch s := s.(type) {
 										case *ssa.Slice:
-											issues[s] = newIssue(
-												pass.Analyzer.Name,
+											issues[s] = newIssue(pass,
 												"slice bounds out of range",
-												pass.Fset,
 												s.Pos(),
 												issue.Low,
 												issue.High)
@@ -231,10 +229,8 @@ func runSliceBounds(pass *analysis.Pass) (result any, err error) {
 											if s.X == instr {
 												continue
 											}
-											issues[s] = newIssue(
-												pass.Analyzer.Name,
+											issues[s] = newIssue(pass,
 												"slice index out of range",
-												pass.Fset,
 												s.Pos(),
 												issue.Low,
 												issue.High)
@@ -266,10 +262,8 @@ func runSliceBounds(pass *analysis.Pass) (result any, err error) {
 							if arrayLen, ok := extractArrayLen(indexInstr.Type()); ok {
 								indexValue, err := state.extractIntValueIndexAddr(instr, arrayLen)
 								if err == nil && !isSliceIndexInsideBounds(arrayLen, indexValue) {
-									issues[instr] = newIssue(
-										pass.Analyzer.Name,
+									issues[instr] = newIssue(pass,
 										"slice index out of range",
-										pass.Fset,
 										instr.Pos(),
 										issue.Low,
 										issue.High)
@@ -286,10 +280,8 @@ func runSliceBounds(pass *analysis.Pass) (result any, err error) {
 									isOutOfRange = true
 								}
 								if isOutOfRange {
-									issues[instr] = newIssue(
-										pass.Analyzer.Name,
+									issues[instr] = newIssue(pass,
 										"slice index out of range",
-										pass.Fset,
 										instr.Pos(),
 										issue.Low,
 										issue.High)
@@ -1134,10 +1126,8 @@ func resolveNilSliceAccesses(pass *analysis.Pass, accessesByConst map[*ssa.Const
 					}
 				}
 			}
-			issues[access] = newIssue(
-				pass.Analyzer.Name,
+			issues[access] = newIssue(pass,
 				"slice index out of range",
-				pass.Fset,
 				access.Pos(),
 				issue.Low,
 				issue.High)
