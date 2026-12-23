@@ -31,13 +31,22 @@ type slowloris struct {
 // slowlorisFileState records, for one file, which http.Server composite
 // literals are bound to a variable or struct field and where it later gets a
 // read timeout assigned.
+// timeoutAssign records one assignment to a timeout field of a server, in
+// source order. A disabling assignment sets the timeout to zero, which
+// for http.Server means no timeout at all.
+type timeoutAssign struct {
+	field     string
+	pos       token.Pos
+	disabling bool
+}
+
 type slowlorisFileState struct {
 	// boundLits maps an http.Server literal to the variable or struct field it
 	// is assigned to.
 	boundLits map[*ast.CompositeLit]types.Object
 	// timeoutAssigns holds the positions of ReadHeaderTimeout/ReadTimeout
 	// assignments for each http.Server variable or struct field.
-	timeoutAssigns map[types.Object][]token.Pos
+	timeoutAssigns map[types.Object][]timeoutAssign
 }
 
 func isReadTimeoutField(name string) bool {
@@ -61,20 +70,24 @@ func isHTTPServerType(t types.Type) bool {
 	return t.String() == "net/http.Server"
 }
 
-func containsReadHeaderTimeout(node *ast.CompositeLit, ctx *gosec.Context) bool {
+// literalTimeoutFields returns the timeout fields set to a positive value
+// in the server literal.
+func literalTimeoutFields(node *ast.CompositeLit, ctx *gosec.Context) map[string]bool {
+	fields := make(map[string]bool)
 	if node == nil {
-		return false
+		return fields
 	}
 	for _, elt := range node.Elts {
-		if kv, ok := elt.(*ast.KeyValueExpr); ok {
-			if ident, ok := kv.Key.(*ast.Ident); ok {
-				if isReadTimeoutField(ident.Name) && !disablesTimeout(kv.Value, ctx) {
-					return true
-				}
-			}
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		ident, ok := kv.Key.(*ast.Ident)
+		if ok && isReadTimeoutField(ident.Name) && !disablesTimeout(kv.Value, ctx) {
+			fields[ident.Name] = true
 		}
 	}
-	return false
+	return fields
 }
 
 // serverLiteral returns the http.Server composite literal in expr, looking
@@ -103,7 +116,7 @@ func serverObject(expr ast.Expr, ctx *gosec.Context) types.Object {
 func newSlowlorisFileState(ctx *gosec.Context) *slowlorisFileState {
 	state := &slowlorisFileState{
 		boundLits:      make(map[*ast.CompositeLit]types.Object),
-		timeoutAssigns: make(map[types.Object][]token.Pos),
+		timeoutAssigns: make(map[types.Object][]timeoutAssign),
 	}
 	if ctx.Root == nil {
 		return state
@@ -132,14 +145,11 @@ func newSlowlorisFileState(ctx *gosec.Context) *slowlorisFileState {
 				if !ok || !isReadTimeoutField(sel.Sel.Name) {
 					continue
 				}
-				if len(node.Lhs) == len(node.Rhs) && disablesTimeout(node.Rhs[i], ctx) {
-					continue
-				}
 				obj := serverObject(sel.X, ctx)
 				if obj == nil || !isHTTPServerType(obj.Type()) {
 					continue
 				}
-				state.timeoutAssigns[obj] = append(state.timeoutAssigns[obj], node.Pos())
+				state.timeoutAssigns[obj] = append(state.timeoutAssigns[obj], timeoutAssign{field: sel.Sel.Name, pos: node.Pos(), disabling: len(node.Lhs) == len(node.Rhs) && disablesTimeout(node.Rhs[i], ctx)})
 			}
 		case *ast.ValueSpec:
 			if len(node.Names) == len(node.Values) {
@@ -177,7 +187,14 @@ func newSlowlorisFileState(ctx *gosec.Context) *slowlorisFileState {
 //
 //	a.srv = &http.Server{Addr: ":8080"}
 //	a.srv.ReadHeaderTimeout = 5 * time.Second
-func (r *slowloris) timeoutAssignedLater(node *ast.CompositeLit, ctx *gosec.Context) bool {
+//
+// hasEffectiveTimeout reports whether the server still has a positive
+// timeout once assignments after the literal are applied in source
+// order, per field, so the last assignment to a field wins. Zeroing
+// one timeout is safe while another remains positive, and setting a
+// timeout again after zeroing it restores the protection.
+func (r *slowloris) hasEffectiveTimeout(node *ast.CompositeLit, ctx *gosec.Context) bool {
+	fields := literalTimeoutFields(node, ctx)
 	state, ok := ctx.PassedValues[r.ID()].(*slowlorisFileState)
 	if !ok {
 		state = newSlowlorisFileState(ctx)
@@ -185,14 +202,19 @@ func (r *slowloris) timeoutAssignedLater(node *ast.CompositeLit, ctx *gosec.Cont
 	}
 	obj, ok := state.boundLits[node]
 	if !ok {
-		return false
+		return len(fields) > 0
 	}
-	for _, pos := range state.timeoutAssigns[obj] {
-		if pos > node.End() {
-			return true
+	for _, assign := range state.timeoutAssigns[obj] {
+		if assign.pos <= node.End() {
+			continue
+		}
+		if assign.disabling {
+			delete(fields, assign.field)
+		} else {
+			fields[assign.field] = true
 		}
 	}
-	return false
+	return len(fields) > 0
 }
 
 func (r *slowloris) Match(n ast.Node, ctx *gosec.Context) (*issue.Issue, error) {
@@ -201,7 +223,7 @@ func (r *slowloris) Match(n ast.Node, ctx *gosec.Context) (*issue.Issue, error) 
 		// Use the type of the literal itself rather than node.Type, which is
 		// nil when the type is elided as in []*http.Server{{Addr: ":80"}}.
 		if isHTTPServerType(ctx.Info.TypeOf(node)) {
-			if !containsReadHeaderTimeout(node, ctx) && !r.timeoutAssignedLater(node, ctx) {
+			if !r.hasEffectiveTimeout(node, ctx) {
 				return ctx.NewIssue(node, r.ID(), r.What, r.Severity, r.Confidence), nil
 			}
 		}

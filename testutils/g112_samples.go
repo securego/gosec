@@ -493,4 +493,46 @@ func main() {
 	}
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`package main
+import (
+"net/http"
+"time"
+)
+func main() {
+srv := &http.Server{Addr: ":80", ReadHeaderTimeout: 5 * time.Second}
+srv.ReadHeaderTimeout = 0
+_ = srv
+}`}, 1, gosec.NewConfig()},
+	{[]string{`package main
+import (
+"net/http"
+"time"
+)
+func main() {
+srv := &http.Server{Addr: ":80"}
+srv.ReadTimeout = 5 * time.Second
+srv.ReadTimeout = 0
+_ = srv
+}`}, 1, gosec.NewConfig()},
+	{[]string{`package main
+import (
+"net/http"
+"time"
+)
+func main() {
+srv := &http.Server{Addr: ":80", ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second}
+srv.ReadHeaderTimeout = 0
+_ = srv
+}`}, 0, gosec.NewConfig()},
+	{[]string{`package main
+import (
+"net/http"
+"time"
+)
+func main() {
+srv := &http.Server{Addr: ":80", ReadHeaderTimeout: 5 * time.Second}
+srv.ReadHeaderTimeout = 0
+srv.ReadHeaderTimeout = 5 * time.Second
+_ = srv
+}`}, 0, gosec.NewConfig()},
 }
