@@ -259,4 +259,80 @@ package main
 
 var url = "https://www.google.com"
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+// A url passed to the methods of an http.Client is as risky as one passed to
+// the package level functions
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+)
+
+func main() {
+	client := &http.Client{}
+	url := os.Getenv("tainted_url")
+	resp, err := client.Get(url)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer resp.Body.Close()
+	fmt.Println(resp.Status)
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func post(c *http.Client, url string) {
+	resp, err := c.Post(url, "text/plain", nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer resp.Body.Close()
+}
+
+func main() {
+	post(http.DefaultClient, "http://127.0.0.1")
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// A constant url passed to an http.Client is secure
+package main
+
+import (
+	"fmt"
+	"net/http"
+)
+
+const url = "http://127.0.0.1"
+
+func main() {
+	client := &http.Client{}
+	resp, err := client.Get(url)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer resp.Body.Close()
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	resp, err = client.Do(req)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer resp.Body.Close()
+}
+`}, 0, gosec.NewConfig()},
 }

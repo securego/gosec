@@ -41,7 +41,21 @@ func (r *ssrf) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
 			return c.NewIssue(n, r.ID(), r.What, r.Severity, r.Confidence), nil
 		}
 	}
+	// Call expression is a method of http.Client, e.g. client.Get(url)
+	if callexpr, obj := gosec.GetCallObject(n, c); callexpr != nil {
+		if fn, ok := obj.(*types.Func); ok && clientMethods[fn.FullName()] && r.ResolveVar(callexpr, c) {
+			return c.NewIssue(n, r.ID(), r.What, r.Severity, r.Confidence), nil
+		}
+	}
 	return nil, nil
+}
+
+// clientMethods are the http.Client methods that take the url as first argument.
+var clientMethods = map[string]bool{
+	"(*net/http.Client).Get":      true,
+	"(*net/http.Client).Head":     true,
+	"(*net/http.Client).Post":     true,
+	"(*net/http.Client).PostForm": true,
 }
 
 // NewSSRFCheck detects cases where HTTP requests are sent
