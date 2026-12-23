@@ -17,6 +17,33 @@ import (
 	"github.com/securego/gosec/v2/issue"
 )
 
+func BenchmarkUpdateIgnores(b *testing.B) {
+	fset := token.NewFileSet()
+	file := fset.AddFile("example.go", -1, 20000)
+	comments := make(ast.CommentMap)
+	for i := range 500 {
+		pos := file.Pos(i * 40)
+		text := "// ordinary documentation"
+		if i == 250 {
+			text = "// #nosec G101 -- test fixture"
+		}
+		comments[&ast.Ident{NamePos: pos, Name: "x"}] = []*ast.CommentGroup{{List: []*ast.Comment{{Slash: pos + 2, Text: text}}}}
+	}
+	visitor := &astVisitor{
+		gosec:   NewAnalyzer(NewConfig(), false, false, false, 1, nil),
+		context: &Context{FileSet: fset, Comments: comments},
+		stats:   &Metrics{},
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		visitor.context.Ignores = nil
+		visitor.updateIgnores()
+	}
+	if visitor.stats.NumNosec != b.N {
+		b.Fatalf("got %d directives, want %d", visitor.stats.NumNosec, b.N)
+	}
+}
+
 func TestIgnoresNestedRanges(t *testing.T) {
 	t.Parallel()
 

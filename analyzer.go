@@ -982,13 +982,33 @@ func (v *astVisitor) Visit(n ast.Node) ast.Visitor {
 
 // updateIgnores parses comments to find and update ignored rules.
 func (v *astVisitor) updateIgnores() {
+	if v.ignoreNosec {
+		return
+	}
+	// NoSecTag always adds '#', including for custom tags. Keep the whole
+	// group for parsing so multi-line justifications are preserved.
+	var nodes []ast.Node
+	for node, groups := range v.context.Comments {
+		if slices.ContainsFunc(groups, mayHaveDirective) {
+			nodes = append(nodes, node)
+		}
+	}
 	// Keep tracked suppression justifications in source order.
-	nodes := slices.SortedFunc(maps.Keys(v.context.Comments), func(a, b ast.Node) int {
+	slices.SortFunc(nodes, func(a, b ast.Node) int {
 		return cmp.Or(cmp.Compare(a.Pos(), b.Pos()), cmp.Compare(a.End(), b.End()))
 	})
 	for _, c := range nodes {
 		v.updateIgnoredRulesForNode(c)
 	}
+}
+
+func mayHaveDirective(group *ast.CommentGroup) bool {
+	for _, c := range group.List {
+		if strings.Contains(c.Text, "#") || strings.HasPrefix(c.Text, directivePrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // adjustedFilename returns the file name that issue.New reports for pos, with //line directives applied.
@@ -1028,9 +1048,6 @@ func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
 
 // ignore returns the rules suppressed by each nosec directive in the comments of a node.
 func (v *astVisitor) ignore(n ast.Node) []noSecSuppression {
-	if v.ignoreNosec {
-		return nil
-	}
 	groups, ok := v.context.Comments[n]
 	if !ok {
 		return nil
