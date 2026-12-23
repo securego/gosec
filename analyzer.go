@@ -858,58 +858,54 @@ func (gosec *Analyzer) appendErrorAt(file string, line, column int, err error) {
 	gosec.errors[file] = errs
 }
 
-// findNoSecDirective checks if the comment group contains `#nosec` or `//gosec:disable` directive.
-// If found, it returns true and the directive's arguments.
-func findNoSecDirective(group *ast.CommentGroup, noSecDefaultTag, noSecAlternativeTag string) (bool, string) {
-	if group == nil {
-		return false, ""
-	}
-
-	// Join all comments in the group once to support multi-line nosec tags
-	text := group.Text()
-
-	// Check for nosec tags
-	for _, tag := range []string{noSecDefaultTag, noSecAlternativeTag} {
-		if found, args := findNoSecTag(text, tag); found {
-			return true, args
-		}
-	}
-
-	// Check for directive comments individually
-	for _, c := range group.List {
-		if after, ok := strings.CutPrefix(c.Text, directivePrefix); ok {
-			if len(after) == 0 || after[0] == ' ' {
-				return true, strings.TrimSpace(after)
-			}
-		}
-	}
-
-	return false, ""
+// noSecDirective is a single `#nosec` or `//gosec:disable` directive.
+type noSecDirective struct {
+	group *ast.CommentGroup // comment group which contains the directive
+	args  string            // text after the directive: rule IDs and justification
 }
 
-func findNoSecTag(text, tag string) (bool, string) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return false, ""
-	}
-
-	if strings.HasPrefix(text, tag) {
-		return true, text[len(tag):]
-	}
-
-	if idx := strings.Index(text, tag); idx > 0 {
-		// Check if it's at the beginning of a line (possibly with space)
-		for i := idx - 1; i >= 0; i-- {
-			if text[i] == '\n' {
-				return true, text[idx+len(tag):]
+// findNoSecDirectives returns every `#nosec` and `//gosec:disable` directive of the comment groups.
+// A directive has to be at the beginning of a line. The lines after a `#nosec` tag are part of its
+// arguments until the next tag.
+func findNoSecDirectives(groups []*ast.CommentGroup, noSecDefaultTag, noSecAlternativeTag string) []noSecDirective {
+	var directives []noSecDirective
+	for _, group := range groups {
+		first := len(directives)
+		for line := range strings.Lines(group.Text()) {
+			if args, found := cutNoSecTag(line, noSecDefaultTag, noSecAlternativeTag); found {
+				directives = append(directives, noSecDirective{group: group, args: args})
+			} else if len(directives) > first {
+				directives[len(directives)-1].args += line
 			}
-			if text[i] != ' ' && text[i] != '\t' {
-				break
+		}
+
+		// group.Text() drops directive comments, check them individually
+		for _, c := range group.List {
+			if after, ok := strings.CutPrefix(c.Text, directivePrefix); ok {
+				if len(after) == 0 || after[0] == ' ' {
+					directives = append(directives, noSecDirective{group: group, args: strings.TrimSpace(after)})
+				}
 			}
 		}
 	}
+	return directives
+}
 
-	return false, ""
+// cutNoSecTag returns the text after the nosec tag if the line begins with one of the tags.
+func cutNoSecTag(line string, tags ...string) (string, bool) {
+	line = strings.TrimLeft(line, " \t")
+	for _, tag := range tags {
+		if args, found := strings.CutPrefix(line, tag); found {
+			return args, true
+		}
+	}
+	return "", false
+}
+
+// noSecSuppression holds the rules suppressed by a nosec directive.
+type noSecSuppression struct {
+	group *ast.CommentGroup
+	rules map[string]issue.SuppressionInfo
 }
 
 // astVisitor implements ast.Visitor for per-file rule checking and issue collection.
@@ -976,8 +972,7 @@ func adjustedFilename(file *token.File, pos token.Pos) string {
 
 // updateIgnoredRulesForNode parses comments for a specific node and updates ignored rules.
 func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
-	ignoredRules, group := v.ignore(n)
-	if len(ignoredRules) > 0 {
+	for _, suppression := range v.ignore(n) {
 		if v.context.Ignores == nil {
 			v.context.Ignores = newIgnores()
 		}
@@ -985,16 +980,8 @@ func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
 		// Calculate the range to include both the node and the comment group
 		// This handles cases where the comment is associated with a subsequent node
 		// but we still want to ignore the line where the comment is located.
-		startPos := n.Pos()
-		endPos := n.End()
-		if group != nil {
-			if group.Pos() < startPos {
-				startPos = group.Pos()
-			}
-			if group.End() > endPos {
-				endPos = group.End()
-			}
-		}
+		startPos := min(n.Pos(), suppression.group.Pos())
+		endPos := max(n.End(), suppression.group.End())
 
 		startLine := v.context.FileSet.File(startPos).Line(startPos)
 		endLine := v.context.FileSet.File(endPos).Line(endPos)
@@ -1005,19 +992,19 @@ func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
 		v.context.Ignores.add(
 			adjustedFilename(v.context.FileSet.File(startPos), startPos),
 			line,
-			ignoredRules,
+			suppression.rules,
 		)
 	}
 }
 
-// ignore checks if a node is tagged with a nosec comment and returns the suppressed rules.
-func (v *astVisitor) ignore(n ast.Node) (map[string]issue.SuppressionInfo, *ast.CommentGroup) {
+// ignore returns the rules suppressed by each nosec directive in the comments of a node.
+func (v *astVisitor) ignore(n ast.Node) []noSecSuppression {
 	if v.ignoreNosec {
-		return nil, nil
+		return nil
 	}
 	groups, ok := v.context.Comments[n]
 	if !ok {
-		return nil, nil
+		return nil
 	}
 
 	noSecDefaultTag, err := v.gosec.config.GetGlobal(Nosec)
@@ -1036,11 +1023,9 @@ func (v *astVisitor) ignore(n ast.Node) (map[string]issue.SuppressionInfo, *ast.
 	requireRules, _ := v.gosec.config.IsGlobalEnabled(NoSecRequireRules)
 	requireJustification, _ := v.gosec.config.IsGlobalEnabled(NoSecRequireJustification)
 
-	for _, group := range groups {
-		found, args := findNoSecDirective(group, noSecDefaultTag, noSecAlternativeTag)
-		if !found {
-			continue
-		}
+	var suppressions []noSecSuppression
+	for _, d := range findNoSecDirectives(groups, noSecDefaultTag, noSecAlternativeTag) {
+		group, args := d.group, d.args
 		v.stats.NumNosec++
 
 		justification := ""
@@ -1095,11 +1080,15 @@ func (v *astVisitor) ignore(n ast.Node) (map[string]issue.SuppressionInfo, *ast.
 		}
 
 		if naked {
+			// A naked directive does not widen the rule list of an earlier one.
+			if len(suppressions) > 0 {
+				continue
+			}
 			ignores[aliasOfAllRules] = suppression
 		}
-		return ignores, group
+		suppressions = append(suppressions, noSecSuppression{group: group, rules: ignores})
 	}
-	return nil, nil
+	return suppressions
 }
 
 // reportInvalidDirective records an error for a malformed nosec directive so
