@@ -1036,4 +1036,66 @@ func main() {
 		Errors: 0,
 		Config: gosec.NewConfig(),
 	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	. "fmt"
+)
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	var user string
+	query := Sprint("SELECT * FROM users WHERE name = '", user, "'")
+	db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+)
+
+type userID int
+
+func (userID) String() string { return "1 OR 1=1" }
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	var id userID
+	query := fmt.Sprint("SELECT * FROM users WHERE id = ", id)
+	db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+)
+
+func userInput() string { return "x" }
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	query := fmt.Sprint("SELECT * FROM users WHERE name = '", userInput, "'")
+	db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
 }
