@@ -11,7 +11,7 @@ func TestLoadPreservesModulePackageIdentity(t *testing.T) {
 	t.Setenv("GO111MODULE", "on")
 	root := t.TempDir()
 	pkgDir := filepath.Join(root, "pkg")
-	if err := os.Mkdir(pkgDir, 0o755); err != nil {
+	if err := os.Mkdir(pkgDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/loaderfixture\n\ngo 1.21\n"), 0o600); err != nil {

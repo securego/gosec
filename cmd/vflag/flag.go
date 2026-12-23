@@ -1,3 +1,4 @@
+// Package vflag provides validated string flags for the gosec CLI.
 package vflag
 
 import (

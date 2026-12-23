@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/token"
 	"go/types"
 	"os"
@@ -363,12 +364,12 @@ func GetLocation(n ast.Node, ctx *Context) (string, int) {
 
 // Gopath returns all GOPATHs
 func Gopath() []string {
-	defaultGoPath := runtime.GOROOT()
+	defaultGoPath := build.Default.GOPATH
 	if u, err := user.Current(); err == nil {
 		defaultGoPath = filepath.Join(u.HomeDir, "go")
 	}
 	path := Getenv("GOPATH", defaultGoPath)
-	paths := strings.Split(path, string(os.PathListSeparator))
+	paths := filepath.SplitList(path)
 	for idx, path := range paths {
 		if abs, err := filepath.Abs(path); err == nil {
 			paths[idx] = abs

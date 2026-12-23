@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"go/token"
 	"io"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -41,6 +42,12 @@ func (c *SnippetCache) At(id, desc string, fset *token.FileSet, pos token.Pos, s
 	}
 }
 
+func closeSnippetFile(f *os.File) {
+	if err := f.Close(); err != nil {
+		slog.Debug("closing snippet file", "error", err)
+	}
+}
+
 func (c *SnippetCache) snapshot(file *token.File) []byte {
 	if c == nil || file.Size() == 0 {
 		return nil
@@ -57,7 +64,7 @@ func (c *SnippetCache) snapshot(file *token.File) []byte {
 	if err != nil {
 		return nil
 	}
-	defer f.Close() // #nosec
+	defer closeSnippetFile(f)
 	// Limit the read to the parsed size even if the file has since grown.
 	data := make([]byte, file.Size())
 	if _, err = io.ReadFull(f, data); err != nil {
@@ -117,7 +124,7 @@ func (c *SnippetCache) snippet(file *token.File, start, end int64) string {
 	if err != nil {
 		return ""
 	}
-	defer f.Close() // #nosec
+	defer closeSnippetFile(f)
 	code, err := CodeSnippet(f, start, end)
 	if err != nil {
 		return err.Error()

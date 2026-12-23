@@ -1,3 +1,4 @@
+// Package yaml writes gosec findings in YAML format.
 package yaml
 
 import (

@@ -10,10 +10,10 @@ import (
 )
 
 const (
-	ModelGPT5_4          = openai.ChatModelGPT5_4
-	ModelGPT5_4Mini      = openai.ChatModelGPT5_4Mini
-	ModelGPT5_4Nano      = openai.ChatModelGPT5_4Nano
-	DefaultOpenAIBaseURL = "https://api.openai.com/v1"
+	ModelGPT5_4                           = openai.ChatModelGPT5_4
+	ModelGPT5_4Mini                       = openai.ChatModelGPT5_4Mini
+	ModelGPT5_4Nano      openai.ChatModel = "gpt-5.4-nano"
+	DefaultOpenAIBaseURL                  = "https://api.openai.com/v1"
 )
 
 var _ GenAIClient = (*openaiWrapper)(nil)
@@ -106,7 +106,7 @@ func parseOpenAIModel(model string) openai.ChatModel {
 	case "gpt-5.4-mini":
 		return openai.ChatModelGPT5_4Mini
 	case "gpt-5.4-nano":
-		return openai.ChatModelGPT5_4Nano
+		return ModelGPT5_4Nano
 	default:
 		return model
 	}

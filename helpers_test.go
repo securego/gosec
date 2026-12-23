@@ -34,9 +34,9 @@ var _ = Describe("Helpers", func() {
 		})
 		It("should exclude folder", func() {
 			nested := dir + "/vendor"
-			err := os.Mkdir(nested, 0o755)
+			err := os.Mkdir(nested, 0o700)
 			Expect(err).ShouldNot(HaveOccurred())
-			_, err = os.Create(nested + "/test.go")
+			err = os.WriteFile(filepath.Join(nested, "test.go"), nil, 0o600)
 			Expect(err).ShouldNot(HaveOccurred())
 			exclude, err := regexp.Compile(`([\\/])?vendor([\\/])?`)
 			Expect(err).ShouldNot(HaveOccurred())
@@ -46,9 +46,9 @@ var _ = Describe("Helpers", func() {
 		})
 		It("should exclude folder with subpath", func() {
 			nested := dir + "/pkg/generated"
-			err := os.MkdirAll(nested, 0o755)
+			err := os.MkdirAll(nested, 0o700)
 			Expect(err).ShouldNot(HaveOccurred())
-			_, err = os.Create(nested + "/test.go")
+			err = os.WriteFile(filepath.Join(nested, "test.go"), nil, 0o600)
 			Expect(err).ShouldNot(HaveOccurred())
 			exclude, err := regexp.Compile(`([\\/])?/pkg\/generated([\\/])?`)
 			Expect(err).ShouldNot(HaveOccurred())
@@ -374,7 +374,7 @@ var _ = Describe("Helpers", func() {
 			Expect(err).ShouldNot(HaveOccurred())
 
 			subDir := filepath.Join(tmpDir, "sub", "pkg")
-			err = os.MkdirAll(subDir, 0o755)
+			err = os.MkdirAll(subDir, 0o700)
 			Expect(err).ShouldNot(HaveOccurred())
 
 			result := gosec.FindModuleRoot(subDir)
@@ -388,14 +388,14 @@ var _ = Describe("Helpers", func() {
 			Expect(err).ShouldNot(HaveOccurred())
 
 			nestedMod := filepath.Join(tmpDir, "nested", "mod")
-			err = os.MkdirAll(nestedMod, 0o755)
+			err = os.MkdirAll(nestedMod, 0o700)
 			Expect(err).ShouldNot(HaveOccurred())
 			nestedGomod := filepath.Join(nestedMod, "go.mod")
 			err = os.WriteFile(nestedGomod, []byte("module example.com/nested/mod\n"), 0o600)
 			Expect(err).ShouldNot(HaveOccurred())
 
 			nestedPkg := filepath.Join(nestedMod, "pkg")
-			err = os.MkdirAll(nestedPkg, 0o755)
+			err = os.MkdirAll(nestedPkg, 0o700)
 			Expect(err).ShouldNot(HaveOccurred())
 
 			result := gosec.FindModuleRoot(nestedPkg)
@@ -817,8 +817,7 @@ func main() {
 
 	Context("when working with environment variables", func() {
 		It("should return environment variable value if set", func() {
-			os.Setenv("TEST_GOSEC_VAR", "test_value")
-			defer os.Unsetenv("TEST_GOSEC_VAR")
+			GinkgoT().Setenv("TEST_GOSEC_VAR", "test_value")
 
 			result := gosec.Getenv("TEST_GOSEC_VAR", "default_value")
 			Expect(result).To(Equal("test_value"))
@@ -830,8 +829,7 @@ func main() {
 		})
 
 		It("should return default value for empty environment variable", func() {
-			os.Setenv("EMPTY_GOSEC_VAR", "")
-			defer os.Unsetenv("EMPTY_GOSEC_VAR")
+			GinkgoT().Setenv("EMPTY_GOSEC_VAR", "")
 
 			result := gosec.Getenv("EMPTY_GOSEC_VAR", "default_value")
 			Expect(result).To(Equal("default_value"))
@@ -839,6 +837,11 @@ func main() {
 	})
 
 	Context("when working with GOPATH", func() {
+		It("respects multiple explicit GOPATH entries", func() {
+			first, second := GinkgoT().TempDir(), GinkgoT().TempDir()
+			GinkgoT().Setenv("GOPATH", first+string(os.PathListSeparator)+second)
+			Expect(gosec.Gopath()).To(Equal([]string{first, second}))
+		})
 		It("should return list of GOPATHs", func() {
 			paths := gosec.Gopath()
 			Expect(paths).ToNot(BeEmpty())

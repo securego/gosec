@@ -1,3 +1,4 @@
+// Package junit writes gosec findings in JUnit XML format.
 package junit
 
 import (

@@ -1,4 +1,10 @@
 version: "2"
+run:
+  timeout: 5m
+  modules-download-mode: readonly
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
 linters:
   enable:
     - asciicheck
@@ -13,11 +19,13 @@ linters:
     - importas
     - misspell
     - nakedret
+    - nilnesserr
     - nolintlint
     - revive
     - testifylint
     - unconvert
     - unparam
+    - usestdlibvars
     - wastedassign
   settings:
     revive:
@@ -31,16 +39,10 @@ linters:
     staticcheck:
       checks:
         - all
-        - -SA1019
     testifylint:
       enable-all: true
   exclusions:
     generated: lax
-    presets:
-      - comments
-      - common-false-positives
-      - legacy
-      - std-error-handling
     paths:
       - third_party$
       - builtin$

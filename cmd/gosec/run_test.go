@@ -70,7 +70,7 @@ func main() {
 		t.Fatalf("unexpected exit code: got %d want %d", code, exitFailure)
 	}
 
-	raw, err := os.ReadFile(out)
+	raw, err := os.ReadFile(filepath.Clean(out))
 	if err != nil {
 		t.Fatalf("failed to read report: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestRun_QuietReportsPackageErrors(t *testing.T) {
 		t.Fatalf("unexpected exit code: got %d want %d", code, exitFailure)
 	}
 
-	raw, err := os.ReadFile(out)
+	raw, err := os.ReadFile(filepath.Clean(out))
 	if err != nil {
 		t.Fatalf("failed to read report: %v", err)
 	}
@@ -156,7 +156,7 @@ func runInSubprocess(t *testing.T, scenario string, env ...string) int {
 		t.Fatalf("failed to resolve test executable: %v", err)
 	}
 
-	cmd := exec.Command(executable, "-test.run=^TestRunHelperProcess$")
+	cmd := exec.Command(executable, "-test.run=^TestRunHelperProcess$") // #nosec G204 -- Re-executes only this test binary with a fixed test selector.
 	cmd.Env = append(os.Environ(), "GOSEC_RUN_HELPER=1", "GOSEC_RUN_SCENARIO="+scenario)
 	cmd.Env = append(cmd.Env, env...)
 

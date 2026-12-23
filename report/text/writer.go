@@ -1,3 +1,4 @@
+// Package text writes gosec findings in plain text format.
 package text
 
 import (

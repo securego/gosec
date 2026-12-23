@@ -23,11 +23,7 @@ func benchmarkAnalyzerStress(b *testing.B, analyzerID string, generator func() s
 	code := generator()
 
 	// SETUP: Create temp dir and main.go
-	tmpDir, err := os.MkdirTemp("", "gosec_bench")
-	if err != nil {
-		b.Fatalf("failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := b.TempDir()
 
 	mainGo := filepath.Join(tmpDir, "main.go")
 	if err := os.WriteFile(mainGo, []byte(code), 0o600); err != nil {
