@@ -148,25 +148,36 @@ func (t *badTempFile) findTempDirArgs(n ast.Node, c *gosec.Context, suspect ast.
 	return nil
 }
 
-// createsFile reports whether the flag passed to os.OpenFile is a constant
-// that includes O_CREATE. O_CREATE is looked up in the os package the code was
-// type-checked against, as its value depends on the target platform.
-func createsFile(call *ast.CallExpr, c *gosec.Context) bool {
+// openFlagCreates reports whether the flag passed to os.OpenFile is a constant
+// that includes O_CREATE, and whether the flag could be resolved at all.
+// O_CREATE is looked up in the os package the code was type-checked against,
+// as its value depends on the target platform.
+func openFlagCreates(call *ast.CallExpr, c *gosec.Context) (creates, known bool) {
 	_, obj := gosec.GetCallObject(call, c)
-	if obj == nil || obj.Pkg() == nil {
-		return false
+	if obj == nil || obj.Pkg() == nil || len(call.Args) < 2 {
+		return false, false
 	}
 	create, ok := obj.Pkg().Scope().Lookup("O_CREATE").(*types.Const)
 	if !ok {
-		return false
+		return false, false
 	}
 	tv, ok := c.Info.Types[call.Args[1]]
 	if !ok || tv.Value == nil || tv.Value.Kind() != constant.Int {
-		return false
+		return false, false
 	}
 	flag, ok := constant.Int64Val(tv.Value)
 	mask, maskOK := constant.Int64Val(create.Val())
-	return ok && maskOK && flag&mask != 0
+	if !ok || !maskOK {
+		return false, false
+	}
+	return flag&mask != 0, true
+}
+
+// createsFile reports whether the flag passed to os.OpenFile is a constant
+// that includes O_CREATE.
+func createsFile(call *ast.CallExpr, c *gosec.Context) bool {
+	creates, _ := openFlagCreates(call, c)
+	return creates
 }
 
 func (t *badTempFile) Match(n ast.Node, c *gosec.Context) (gi *issue.Issue, err error) {

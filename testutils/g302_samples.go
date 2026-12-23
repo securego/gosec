@@ -303,4 +303,66 @@ func main() {
 	}
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	// The mode is only used when the file is created, so it is irrelevant
+	// when the flag does not include O_CREATE.
+	f, err := os.OpenFile("/var/log/app.log", os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer f.Close()
+	g, err := os.OpenFile("/var/log/app.log", os.O_RDONLY, 0o666)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer g.Close()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	f, err := os.OpenFile("/var/log/app.log", os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer f.Close()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func openFlags() int { return os.O_WRONLY }
+
+func main() {
+	// The flag cannot be resolved, so the file may be created.
+	f, err := os.OpenFile("/var/log/app.log", openFlags(), 0o644)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer f.Close()
+}
+`}, 1, gosec.NewConfig()},
 }
