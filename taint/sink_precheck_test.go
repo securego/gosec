@@ -125,6 +125,10 @@ func Caller(f func(string)) { `+tc.caller+` }
 			require.Len(t, got, len(want))
 			for i := range got {
 				require.Equal(t, want[i].SinkPos, got[i].SinkPos)
+				require.Nil(t, got[i].Path, "the issue runner does not consume paths")
+				require.Len(t, want[i].Path, 2, "Analyze must still return the caller and sink function")
+				require.Same(t, result.Pkg.Func("Caller"), want[i].Path[0])
+				require.Same(t, result.Pkg.Func("Forward"), want[i].Path[1])
 			}
 		})
 	}
