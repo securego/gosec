@@ -1,3 +1,4 @@
+// Package cwe defines Common Weakness Enumeration entries used by gosec.
 package cwe
 
 import (

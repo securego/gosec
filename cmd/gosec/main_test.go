@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -28,8 +29,9 @@ var _ = Describe("usage", func() {
 
 		usage()
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -51,7 +53,7 @@ var _ = Describe("loadConfig", func() {
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
 	})
 
@@ -65,7 +67,7 @@ var _ = Describe("loadConfig", func() {
 		configData := `{"global": {"nosec": "true"}}`
 		_, err := tempFile.WriteString(configData)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 
 		config, err := loadConfig(tempFile.Name())
 		Expect(err).NotTo(HaveOccurred())
@@ -84,7 +86,7 @@ var _ = Describe("loadConfig", func() {
 	It("should return error for invalid JSON", func() {
 		_, err := tempFile.WriteString(`{invalid json}`)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 
 		_, err = loadConfig(tempFile.Name())
 		Expect(err).To(HaveOccurred())
@@ -609,12 +611,12 @@ var _ = Describe("saveReport", func() {
 		f, err := os.CreateTemp("", "gosec-report-*.txt")
 		Expect(err).NotTo(HaveOccurred())
 		tempFile = f.Name()
-		f.Close()
+		Expect(f.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != "" {
-			os.Remove(tempFile)
+			Expect(os.Remove(tempFile)).To(Succeed())
 		}
 	})
 
@@ -633,7 +635,7 @@ var _ = Describe("saveReport", func() {
 		Expect(err).NotTo(HaveOccurred())
 
 		// Verify file has JSON content
-		content, err := os.ReadFile(tempFile)
+		content, err := os.ReadFile(filepath.Clean(tempFile))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(string(content)).To(Or(ContainSubstring("{"), ContainSubstring("[")))
 	})

@@ -1,3 +1,4 @@
+// Package sarif writes gosec findings in SARIF format.
 package sarif
 
 import (

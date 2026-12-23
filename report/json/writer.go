@@ -1,3 +1,4 @@
+// Package json writes gosec findings in JSON format.
 package json
 
 import (

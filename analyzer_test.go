@@ -61,7 +61,7 @@ var _ = Describe("Analyzer", func() {
 			analyzer.LoadRules(rules.Generate(false).RulesInfo())
 			root := GinkgoT().TempDir()
 			pkgDir := filepath.Join(root, "sub", "pkg")
-			Expect(os.MkdirAll(pkgDir, 0o755)).To(Succeed())
+			Expect(os.MkdirAll(pkgDir, 0o700)).To(Succeed())
 			Expect(os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/root\n\ngo 1.21\n"), 0o600)).To(Succeed())
 			Expect(os.WriteFile(filepath.Join(root, "sub", "go.mod"), []byte("module example.com/sub\n\ngo 1.21\n"), 0o600)).To(Succeed())
 			Expect(os.WriteFile(filepath.Join(pkgDir, "p.go"), []byte("package pkg\n\nfunc F() int { return 1 }\n"), 0o600)).To(Succeed())

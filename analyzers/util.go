@@ -415,7 +415,7 @@ func GetDominators(block *ssa.BasicBlock) []*ssa.BasicBlock {
 	return doms
 }
 
-// isConstantInRange checks if a constant value fits within the range of the destination type.
+// IsConstantInTypeRange checks if a constant value fits within the range of the destination type.
 func IsConstantInTypeRange(constVal *ssa.Const, dstInt IntTypeInfo) bool {
 	if constVal.Value == nil || constVal.Value.Kind() != constant.Int {
 		return false

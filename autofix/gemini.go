@@ -9,7 +9,8 @@ import (
 	"google.golang.org/genai"
 )
 
-// https://ai.google.dev/gemini-api/docs/models
+// GenAIModel identifies a Gemini model.
+// See https://ai.google.dev/gemini-api/docs/models
 type GenAIModel string
 
 const (

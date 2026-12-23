@@ -15,6 +15,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -233,8 +234,8 @@ func loadConfig(configFile string) (gosec.Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer file.Close() // #nosec G307
-		if _, err := config.ReadFrom(file); err != nil {
+		_, readErr := config.ReadFrom(file)
+		if err := errors.Join(readErr, file.Close()); err != nil {
 			return nil, err
 		}
 	}
@@ -343,8 +344,8 @@ func saveReport(filename, format string, rootPaths []string, reportInfo *gosec.R
 	if err != nil {
 		return err
 	}
-	defer outfile.Close() // #nosec G307
-	return report.CreateReport(outfile, format, false, rootPaths, reportInfo)
+	err = report.CreateReport(outfile, format, false, rootPaths, reportInfo)
+	return errors.Join(err, outfile.Close())
 }
 
 func convertToScore(value string) (issue.Score, error) {
@@ -462,7 +463,11 @@ func run() int {
 			log.Printf("failed to create log file: %v", err)
 			return exitFailure
 		}
-		defer logWriter.Close() // #nosec
+		defer func() {
+			if err := logWriter.Close(); err != nil {
+				log.Printf("failed to close log file: %v", err)
+			}
+		}()
 	}
 
 	if *flagQuiet || *flagTerse {

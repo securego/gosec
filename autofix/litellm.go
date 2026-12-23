@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -137,7 +138,11 @@ func listLiteLLMModels(ctx context.Context, httpClient *http.Client, baseURL, ap
 	if err != nil {
 		return nil, fmt.Errorf("listing litellm models: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Debug("closing LiteLLM model list response", "error", err)
+		}
+	}()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {

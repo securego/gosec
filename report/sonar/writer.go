@@ -1,3 +1,4 @@
+// Package sonar writes gosec findings in SonarQube format.
 package sonar
 
 import (

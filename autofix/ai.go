@@ -1,3 +1,4 @@
+// Package autofix generates suggested fixes for security findings using AI providers.
 package autofix
 
 import (

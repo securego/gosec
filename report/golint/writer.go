@@ -1,3 +1,4 @@
+// Package golint writes gosec findings in golint format.
 package golint
 
 import (

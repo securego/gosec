@@ -39,7 +39,7 @@ func TestParseOpenAIModel_AllModels(t *testing.T) {
 		{
 			name:     "gpt-5.4-nano",
 			input:    "gpt-5.4-nano",
-			expected: openai.ChatModelGPT5_4Nano,
+			expected: openai.ChatModel("gpt-5.4-nano"),
 		},
 		{
 			name:     "custom model returns as-is",
@@ -237,7 +237,7 @@ func TestNewOpenAIClient_ModelMapping(t *testing.T) {
 	}{
 		{"gpt-5.4", openai.ChatModelGPT5_4},
 		{"gpt-5.4-mini", openai.ChatModelGPT5_4Mini},
-		{"gpt-5.4-nano", openai.ChatModelGPT5_4Nano},
+		{"gpt-5.4-nano", openai.ChatModel("gpt-5.4-nano")},
 		{"custom-model", "custom-model"},
 		{"llama3:latest", "llama3:latest"},
 	}
@@ -286,7 +286,7 @@ func TestOpenAIModel_Constants(t *testing.T) {
 	// Verify model constants are properly defined
 	assert.Equal(t, openai.ChatModelGPT5_4, ModelGPT5_4)
 	assert.Equal(t, openai.ChatModelGPT5_4Mini, ModelGPT5_4Mini)
-	assert.Equal(t, openai.ChatModelGPT5_4Nano, ModelGPT5_4Nano)
+	assert.Equal(t, "gpt-5.4-nano", ModelGPT5_4Nano)
 	assert.Equal(t, "https://api.openai.com/v1", DefaultOpenAIBaseURL)
 }
 
@@ -385,12 +385,12 @@ func TestNewOpenAIClient_SkipSSLHonorsProxyEnv(t *testing.T) {
 		if !assert.NoError(t, err) {
 			return
 		}
-		defer upstreamConn.Close()
+		defer func() { assert.NoError(t, upstreamConn.Close()) }()
 		clientConn, _, err := w.(http.Hijacker).Hijack()
 		if !assert.NoError(t, err) {
 			return
 		}
-		defer clientConn.Close()
+		defer func() { assert.NoError(t, clientConn.Close()) }()
 		_, _ = io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
 		go func() { _, _ = io.Copy(upstreamConn, clientConn) }()
 		_, _ = io.Copy(clientConn, upstreamConn)

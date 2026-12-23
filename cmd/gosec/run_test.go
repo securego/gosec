@@ -13,6 +13,48 @@ import (
 	"github.com/securego/gosec/v2/cmd/vflag"
 )
 
+func TestRunLogFile(t *testing.T) {
+	oldFlags, oldUsage, oldArgs := flag.CommandLine, flag.Usage, os.Args
+	oldDirs, oldLogger, oldVersion := flagDirsExclude, logger, Version
+	oldLog, oldQuiet, oldTerse := *flagLogfile, *flagQuiet, *flagTerse
+	oldSeverity, oldConfidence := *flagSeverity, *flagConfidence
+	t.Cleanup(func() {
+		flag.CommandLine, flag.Usage, os.Args = oldFlags, oldUsage, oldArgs
+		flagDirsExclude, logger, Version = oldDirs, oldLogger, oldVersion
+		*flagLogfile, *flagQuiet, *flagTerse = oldLog, oldQuiet, oldTerse
+		*flagSeverity, *flagConfidence = oldSeverity, oldConfidence
+	})
+	os.Args = []string{"gosec", "."}
+	*flagQuiet, *flagTerse = false, false
+	for _, tc := range []struct{ severity, confidence, want string }{
+		{"invalid", "low", "Invalid severity value"},
+		{"low", "invalid", "Invalid confidence value"},
+	} {
+		flag.CommandLine = flag.NewFlagSet("gosec", flag.ContinueOnError)
+		flagDirsExclude = nil
+		*flagSeverity, *flagConfidence = tc.severity, tc.confidence
+		path := filepath.Join(t.TempDir(), "gosec.log")
+		*flagLogfile = path
+		if code := run(); code != exitFailure {
+			t.Fatalf("got exit code %d, want failure", code)
+		}
+		data, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), tc.want) {
+			t.Fatalf("expected %q in log, got %q", tc.want, data)
+		}
+	}
+	flag.CommandLine = flag.NewFlagSet("gosec", flag.ContinueOnError)
+	flagDirsExclude = nil
+	*flagSeverity, *flagConfidence = "low", "low"
+	*flagLogfile = t.TempDir()
+	if code := run(); code != exitFailure {
+		t.Fatalf("expected failure for a directory as log file, got %d", code)
+	}
+}
+
 func TestRun_NoInputReturnsFailure(t *testing.T) {
 	t.Parallel()
 
@@ -70,7 +112,7 @@ func main() {
 		t.Fatalf("unexpected exit code: got %d want %d", code, exitFailure)
 	}
 
-	raw, err := os.ReadFile(out)
+	raw, err := os.ReadFile(filepath.Clean(out))
 	if err != nil {
 		t.Fatalf("failed to read report: %v", err)
 	}
@@ -115,7 +157,7 @@ func TestRun_QuietReportsPackageErrors(t *testing.T) {
 		t.Fatalf("unexpected exit code: got %d want %d", code, exitFailure)
 	}
 
-	raw, err := os.ReadFile(out)
+	raw, err := os.ReadFile(filepath.Clean(out))
 	if err != nil {
 		t.Fatalf("failed to read report: %v", err)
 	}
@@ -156,7 +198,7 @@ func runInSubprocess(t *testing.T, scenario string, env ...string) int {
 		t.Fatalf("failed to resolve test executable: %v", err)
 	}
 
-	cmd := exec.Command(executable, "-test.run=^TestRunHelperProcess$")
+	cmd := exec.Command(executable, "-test.run=^TestRunHelperProcess$") // #nosec G204 -- Re-executes only this test binary with a fixed test selector.
 	cmd.Env = append(os.Environ(), "GOSEC_RUN_HELPER=1", "GOSEC_RUN_SCENARIO="+scenario)
 	cmd.Env = append(cmd.Env, env...)
 

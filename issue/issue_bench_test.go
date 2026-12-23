@@ -3,7 +3,6 @@ package issue_test
 import (
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,15 +10,18 @@ import (
 )
 
 func BenchmarkCodeSnippet(b *testing.B) {
-	path := filepath.Join(b.TempDir(), "snippet.go")
-	if err := os.WriteFile(path, []byte(strings.Repeat("\tcall(argument)\n", 110)), 0o600); err != nil {
-		b.Fatal(err)
-	}
-	f, err := os.Open(path)
+	f, err := os.CreateTemp(b.TempDir(), "snippet-*.go")
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
+	if _, err := f.WriteString(strings.Repeat("\tcall(argument)\n", 110)); err != nil {
+		b.Fatal(err)
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
