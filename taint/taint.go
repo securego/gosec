@@ -11,9 +11,10 @@
 package taint
 
 import (
+	"cmp"
 	"go/token"
 	"go/types"
-	"sort"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/callgraph"
@@ -876,30 +877,36 @@ func (a *Analyzer) isSourceFuncCall(call *ssa.Call) bool {
 // caller identity and call-site position. Callers always walk this order so
 // findings do not depend on CHA construction order.
 func sortedCallerEdges(in []*callgraph.Edge) []*callgraph.Edge {
-	inEdges := append([]*callgraph.Edge(nil), in...)
-	sort.SliceStable(inEdges, func(i, j int) bool {
-		left, right := inEdges[i], inEdges[j]
-		leftName, rightName := "", ""
-		if left.Caller != nil && left.Caller.Func != nil {
-			leftName = left.Caller.Func.String()
+	if len(in) < 2 {
+		return slices.Clone(in)
+	}
+	// Function.String allocates, so format each name once rather than per comparison.
+	type keyedEdge struct {
+		edge *callgraph.Edge
+		name string
+		pos  token.Pos
+	}
+	keys := make([]keyedEdge, len(in))
+	for i, edge := range in {
+		keys[i].edge = edge
+		if edge.Caller != nil && edge.Caller.Func != nil {
+			keys[i].name = edge.Caller.Func.String()
 		}
-		if right.Caller != nil && right.Caller.Func != nil {
-			rightName = right.Caller.Func.String()
+		if edge.Site != nil {
+			keys[i].pos = edge.Site.Pos()
 		}
-		if leftName != rightName {
-			return leftName < rightName
+	}
+	slices.SortStableFunc(keys, func(a, b keyedEdge) int {
+		if order := cmp.Compare(a.name, b.name); order != 0 {
+			return order
 		}
-
-		leftPos, rightPos := token.NoPos, token.NoPos
-		if left.Site != nil {
-			leftPos = left.Site.Pos()
-		}
-		if right.Site != nil {
-			rightPos = right.Site.Pos()
-		}
-		return leftPos < rightPos
+		return cmp.Compare(a.pos, b.pos)
 	})
-	return inEdges
+	out := make([]*callgraph.Edge, len(in))
+	for i := range keys {
+		out[i] = keys[i].edge
+	}
+	return out
 }
 
 // isParameterTainted checks if a function parameter receives tainted data.
