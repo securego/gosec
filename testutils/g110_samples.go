@@ -317,4 +317,58 @@ func main() {
 	fmt.Println(len(data))
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"bytes"
+	"compress/flate"
+	"fmt"
+	"io"
+)
+
+func main() {
+	var buf bytes.Buffer
+	data, err := io.ReadAll(flate.NewReader(&buf))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(len(data))
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"compress/bzip2"
+	"io"
+	"os"
+)
+
+func main() {
+	_, err := io.Copy(os.Stdout, bzip2.NewReader(os.Stdin))
+	if err != nil {
+		panic(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"bytes"
+	"compress/flate"
+	"fmt"
+	"io"
+)
+
+func main() {
+	var buf bytes.Buffer
+	data, err := io.ReadAll(io.LimitReader(flate.NewReader(&buf), 1<<20))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(len(data))
+}
+`}, 0, gosec.NewConfig()},
 }
