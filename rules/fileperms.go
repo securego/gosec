@@ -79,10 +79,24 @@ func (r *filePermissions) isTooPermissive(callexpr *ast.CallExpr, c *gosec.Conte
 	if len(callexpr.Args) == 0 {
 		return false
 	}
+	// OpenFile only uses the mode when it creates the file, so a flag that is
+	// known not to include O_CREATE makes the mode irrelevant.
+	if isOpenFile(callexpr, c) {
+		if creates, known := openFlagCreates(callexpr, c); known && !creates {
+			return false
+		}
+	}
 	modeArg := callexpr.Args[len(callexpr.Args)-1]
 	mode, ok := fileModeValue(modeArg, c)
 	// The sticky bit grants no access, so it is left out of the comparison.
 	return ok && !modeIsSubset(mode&^int64(fs.ModeSticky), r.mode) || isOsPerm(modeArg)
+}
+
+// isOpenFile reports whether call is os.OpenFile or (*os.Root).OpenFile.
+func isOpenFile(call *ast.CallExpr, c *gosec.Context) bool {
+	_, obj := gosec.GetCallObject(call, c)
+	fn, ok := obj.(*types.Func)
+	return ok && len(call.Args) == 3 && (fn.FullName() == "os.OpenFile" || fn.FullName() == "(*os.Root).OpenFile")
 }
 
 // matchMethod matches calls to the given methods, identified by their full
