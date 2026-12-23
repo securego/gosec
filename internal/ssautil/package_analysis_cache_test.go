@@ -110,6 +110,28 @@ func main() {
 		Expect(second).To(BeIdenticalTo(first))
 	})
 
+	It("shares calls in instruction order and skips nil functions", func() {
+		result := buildSSAFromSource(`package main
+func first() {}
+func second() {}
+func main() { first(); second() }`)
+		result.SrcFuncs = append([]*ssa.Function{nil}, result.SrcFuncs...)
+		cache := ssautil.NewPackageAnalysisCache(result)
+		var indexes [8][]*ssa.Call
+		var wg sync.WaitGroup
+		for i := range indexes {
+			wg.Go(func() { indexes[i] = cache.Calls() })
+		}
+		wg.Wait()
+		Expect(indexes[0]).To(HaveLen(2))
+		Expect(indexes[0][0].Common().StaticCallee().Name()).To(Equal("first"))
+		Expect(indexes[0][1].Common().StaticCallee().Name()).To(Equal("second"))
+		for _, calls := range indexes[1:] {
+			Expect(&calls[0]).To(BeIdenticalTo(&indexes[0][0]))
+		}
+		Expect(cache.CallGraph()).NotTo(BeNil())
+	})
+
 	It("is concurrency-safe and initializes once", func() {
 		ssaResult := buildSSAFromSource(`package main
 
@@ -124,7 +146,7 @@ func main() {
 		graphs := make([]any, workers)
 		var wg sync.WaitGroup
 
-		for i := 0; i < workers; i++ {
+		for i := range workers {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()

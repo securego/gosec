@@ -21,7 +21,7 @@ var _ = Describe("SSA Result Utilities", func() {
 	Context("GetSSAResult", func() {
 		It("should return error when SSA result is not present", func() {
 			pass := &analysis.Pass{
-				ResultOf: make(map[*analysis.Analyzer]interface{}),
+				ResultOf: make(map[*analysis.Analyzer]any),
 			}
 
 			result, err := ssautil.GetSSAResult(pass)
@@ -32,7 +32,7 @@ var _ = Describe("SSA Result Utilities", func() {
 
 		It("should return error when result is not SSAAnalyzerResult type", func() {
 			pass := &analysis.Pass{
-				ResultOf: map[*analysis.Analyzer]interface{}{
+				ResultOf: map[*analysis.Analyzer]any{
 					buildssa.Analyzer: "invalid type",
 				},
 			}
@@ -51,7 +51,7 @@ var _ = Describe("SSA Result Utilities", func() {
 			}
 
 			pass := &analysis.Pass{
-				ResultOf: map[*analysis.Analyzer]interface{}{
+				ResultOf: map[*analysis.Analyzer]any{
 					buildssa.Analyzer: expectedResult,
 				},
 			}
@@ -71,7 +71,7 @@ var _ = Describe("SSA Result Utilities", func() {
 			}
 
 			pass := &analysis.Pass{
-				ResultOf: map[*analysis.Analyzer]interface{}{
+				ResultOf: map[*analysis.Analyzer]any{
 					buildssa.Analyzer: expectedResult,
 				},
 			}
@@ -90,7 +90,7 @@ var _ = Describe("SSA Result Utilities", func() {
 			}
 
 			pass := &analysis.Pass{
-				ResultOf: map[*analysis.Analyzer]interface{}{
+				ResultOf: map[*analysis.Analyzer]any{
 					buildssa.Analyzer: expectedResult,
 				},
 			}
