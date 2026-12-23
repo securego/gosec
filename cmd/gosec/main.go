@@ -269,7 +269,7 @@ func loadConfig(configFile string) (gosec.Config, error) {
 
 func splitRuleIDs(raw string) []string {
 	var ids []string
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		if id := strings.TrimSpace(part); id != "" {
 			ids = append(ids, id)
 		}
@@ -314,7 +314,7 @@ func loadAnalyzers(include, exclude string) *analyzers.AnalyzerList {
 }
 
 func getRootPaths(paths []string) ([]string, error) {
-	rootPaths := make([]string, 0)
+	rootPaths := make([]string, 0, len(paths))
 	for _, path := range paths {
 		rootPath, err := gosec.RootPath(path)
 		if err != nil {
@@ -362,7 +362,11 @@ func convertToScore(value string) (issue.Score, error) {
 }
 
 func filterIssues(issues []*issue.Issue, severity issue.Score, confidence issue.Score) ([]*issue.Issue, int) {
-	result := make([]*issue.Issue, 0)
+	capacity := 0
+	if severity == issue.Low && confidence == issue.Low {
+		capacity = len(issues)
+	}
+	result := make([]*issue.Issue, 0, capacity)
 	trueIssues := 0
 	for _, issue := range issues {
 		if issue.Severity >= severity && issue.Confidence >= confidence {
