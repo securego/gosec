@@ -363,16 +363,15 @@ func (gosec *Analyzer) processBatch(buildTags, paths []string) error {
 	return nil
 }
 
-// loadBatch shares go list and dependency loading across ordinary packages in
-// one module. Unmatched paths retain load's per-directory error handling.
+// loadBatch shares go list and dependencies within each module. Unmatched
+// paths retain load's per-directory error handling.
 func (gosec *Analyzer) loadBatch(paths, buildTags []string) map[string][]*packages.Package {
 	if gosec.tests || len(paths) < 2 {
 		return nil
 	}
 	buildCtx := build.Default
 	buildCtx.BuildTags = buildTags
-	var root string
-	dirs := make([]string, 0, len(paths))
+	modules := make(map[string][]string)
 	requested := make(map[string]string, len(paths))
 	for _, path := range paths {
 		dir, err := GetPkgAbsPath(path)
@@ -380,8 +379,8 @@ func (gosec *Analyzer) loadBatch(paths, buildTags []string) map[string][]*packag
 			continue
 		}
 		module := FindModuleRoot(dir)
-		if module == "" || (root != "" && root != module) {
-			return nil
+		if module == "" {
+			continue
 		}
 		if _, duplicate := requested[dir]; duplicate {
 			return nil
@@ -389,13 +388,25 @@ func (gosec *Analyzer) loadBatch(paths, buildTags []string) map[string][]*packag
 		if _, err := buildCtx.ImportDir(path, build.ImportComment); err != nil {
 			continue
 		}
-		root = module
-		dirs = append(dirs, dir)
+		modules[module] = append(modules[module], dir)
 		requested[dir] = path
 	}
-	if len(dirs) < 2 {
-		return nil
+	var loaded map[string][]*packages.Package
+	for root, dirs := range modules {
+		if len(dirs) < 2 {
+			continue
+		}
+		group := gosec.loadModule(root, dirs, buildTags, requested)
+		if loaded == nil {
+			loaded = group
+		} else {
+			maps.Copy(loaded, group)
+		}
 	}
+	return loaded
+}
+
+func (gosec *Analyzer) loadModule(root string, dirs, buildTags []string, requested map[string]string) map[string][]*packages.Package {
 	conf := &packages.Config{
 		Dir:        root,
 		Mode:       LoadMode | packages.NeedForTest,

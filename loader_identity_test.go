@@ -41,12 +41,13 @@ func TestLoadBatch(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	root := t.TempDir()
 	for name, src := range map[string]string{
-		"go.mod":        "module example.com/batch\n\ngo 1.26\n",
-		"a/a.go":        "//go:build custom\n\npackage a\ntype Value int\n",
-		"b/b.go":        "package b\nimport \"example.com/batch/a\"\nvar V a.Value\n",
-		"broken/p.go":   "package broken\nvar X = undefined\n",
-		"nested/go.mod": "module example.com/nested\n\ngo 1.26\n",
-		"nested/n.go":   "package nested\n",
+		"go.mod":          "module example.com/batch\n\ngo 1.26\n",
+		"a/a.go":          "//go:build custom\n\npackage a\ntype Value int\n",
+		"b/b.go":          "package b\nimport \"example.com/batch/a\"\nvar V a.Value\n",
+		"broken/p.go":     "package broken\nvar X = undefined\n",
+		"nested/go.mod":   "module example.com/nested\n\ngo 1.26\n",
+		"nested/n.go":     "package nested\n",
+		"nested/sub/s.go": "package sub\n",
 	} {
 		path := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -71,6 +72,15 @@ func TestLoadBatch(t *testing.T) {
 		if analyzer.loadBatch(paths, tags) != nil {
 			t.Fatalf("expected individual loads for %v", paths)
 		}
+	}
+	nested := filepath.Join(root, "nested")
+	sub := filepath.Join(nested, "sub")
+	mixed := analyzer.loadBatch([]string{b, nested, broken, a, sub}, tags)
+	if len(mixed[a]) != 1 || len(mixed[b]) != 1 || len(mixed[nested]) != 1 || len(mixed[sub]) != 1 || mixed[broken] != nil {
+		t.Fatalf("unexpected mixed module batch: %v", mixed)
+	}
+	if mixed[b][0].Imports["example.com/batch/a"] != mixed[a][0] || mixed[sub][0].PkgPath != "example.com/nested/sub" {
+		t.Fatal("mixed batch lost dependency sharing or nested module identity")
 	}
 	if err := analyzer.Process(tags, b, broken, a); err != nil {
 		t.Fatal(err)
