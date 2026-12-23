@@ -3,6 +3,8 @@ package junit_test
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
+	"io"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -16,6 +18,25 @@ import (
 func TestJUnit(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "JUnit Writer Suite")
+}
+
+func TestWriteReportErrors(t *testing.T) {
+	for _, limit := range []int{0, len(xml.Header)} {
+		w := &limitedWriter{remaining: limit}
+		if err := junit.WriteReport(w, &gosec.ReportInfo{}); !errors.Is(err, io.ErrShortWrite) {
+			t.Fatalf("limit %d: got %v, want io.ErrShortWrite", limit, err)
+		}
+	}
+}
+
+type limitedWriter struct{ remaining int }
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	if len(p) > w.remaining {
+		return w.remaining, io.ErrShortWrite
+	}
+	w.remaining -= len(p)
+	return len(p), nil
 }
 
 var _ = Describe("JUnit Writer", func() {
@@ -208,6 +229,8 @@ var _ = Describe("JUnit Writer", func() {
 			Expect(xml.Unmarshal(buf.Bytes(), &report)).To(Succeed())
 
 			Expect(report.Testsuites).To(HaveLen(2))
+			Expect(report.Testsuites[0].Tests).To(Equal(4))
+			Expect(report.Testsuites[1].Tests).To(Equal(1))
 			Expect(report.Testsuites[0].Testcases).To(HaveExactElements(
 				HaveField("Name", "x.go:10:2"),
 				HaveField("Name", "y.go"),
