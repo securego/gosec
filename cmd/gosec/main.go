@@ -183,7 +183,7 @@ Use "*" to exclude all rules for a path: "scripts/.*:*"`)
 	flagAiAPIKey = flag.String("ai-api-key", "", "Key to access the AI API")
 
 	// base URL for AI API (optional, for OpenAI-compatible APIs)
-	flagAiBaseURL = flag.String("ai-base-url", "", "Base URL for AI API (e.g., for OpenAI-compatible services)")
+	flagAiBaseURL = flag.String("ai-base-url", "", "Base URL for AI API (e.g., for a gateway, proxy or OpenAI-compatible service)")
 
 	// skip SSL verification for AI API
 	flagAiSkipSSL = flag.Bool("ai-skip-ssl", false, "Skip SSL certificate verification for AI API")

@@ -24,10 +24,23 @@ type claudeWrapper struct {
 }
 
 func NewClaudeClient(model, apiKey string) (GenAIClient, error) {
+	return newClaudeClient(model, apiKey, "", false)
+}
+
+func newClaudeClient(model, apiKey, baseURL string, skipSSL bool) (GenAIClient, error) {
 	var options []option.RequestOption
 
 	if apiKey != "" {
 		options = append(options, option.WithAPIKey(apiKey))
+	}
+
+	// An empty base URL keeps the SDK default, including ANTHROPIC_BASE_URL.
+	if baseURL != "" {
+		options = append(options, option.WithBaseURL(baseURL))
+	}
+
+	if skipSSL {
+		options = append(options, option.WithHTTPClient(insecureHTTPClient()))
 	}
 
 	anthropicModel := parseAnthropicModel(model)

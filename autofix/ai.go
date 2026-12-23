@@ -2,8 +2,10 @@ package autofix
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -29,6 +31,16 @@ type GenAIClient interface {
 	GenerateSolution(ctx context.Context, prompt string) (string, error)
 }
 
+// insecureHTTPClient returns a client which skips certificate verification.
+// It clones the default transport so proxy settings and timeouts are preserved.
+func insecureHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{
+		InsecureSkipVerify: true, // #nosec G402
+	}
+	return &http.Client{Transport: transport}
+}
+
 // GenerateSolution generates a solution for the given issues using the specified AI provider
 func GenerateSolution(model, aiAPIKey, baseURL string, skipSSL bool, issues []*issue.Issue) (err error) {
 	var client GenAIClient
@@ -52,9 +64,9 @@ func GenerateSolution(model, aiAPIKey, baseURL string, skipSSL bool, issues []*i
 		}
 		client, err = newAtlasClient(config)
 	case strings.HasPrefix(model, "claude"):
-		client, err = NewClaudeClient(model, aiAPIKey)
+		client, err = newClaudeClient(model, aiAPIKey, baseURL, skipSSL)
 	case strings.HasPrefix(model, "gemini"):
-		client, err = NewGeminiClient(model, aiAPIKey)
+		client, err = newGeminiClient(model, aiAPIKey, baseURL, skipSSL)
 	case strings.HasPrefix(model, "gpt"):
 		config := OpenAIConfig{
 			Model:   model,

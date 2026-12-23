@@ -2,10 +2,8 @@ package autofix
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
-	"net/http"
 
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
@@ -50,13 +48,7 @@ func NewOpenAIClient(config OpenAIConfig) (GenAIClient, error) {
 
 	// Support skip SSL verification
 	if config.SkipSSL {
-		// Clone the default transport so proxy settings and timeouts are preserved
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.TLSClientConfig = &tls.Config{
-			InsecureSkipVerify: true, // #nosec G402
-		}
-		httpClient := &http.Client{Transport: transport}
-		options = append(options, option.WithHTTPClient(httpClient))
+		options = append(options, option.WithHTTPClient(insecureHTTPClient()))
 	}
 
 	openaiModel := parseOpenAIModel(config.Model)
