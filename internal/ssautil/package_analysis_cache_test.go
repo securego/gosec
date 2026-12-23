@@ -11,6 +11,7 @@ import (
 	"golang.org/x/tools/go/analysis/passes/buildssa"
 	"golang.org/x/tools/go/analysis/passes/ctrlflow"
 	"golang.org/x/tools/go/analysis/passes/inspect"
+	"golang.org/x/tools/go/callgraph"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 
@@ -73,6 +74,51 @@ func buildSSAFromSource(source string) *buildssa.SSA {
 }
 
 var _ = Describe("PackageAnalysisCache", func() {
+	It("matches CHA caller sites across direct and dynamic calls", func() {
+		result := buildSSAFromSource(`package sample
+func direct(n int) int { return n }
+var fromInit = direct(1)
+func caller(){ go direct(1); defer direct(2); direct(3) }
+func dynamic(s string){}
+func invoke(f func(string)){ f("foo") }
+type T struct{}
+func (T) M() { dynamic("bar") }
+func closure(){ f:=func(){dynamic("baz")}; f() }
+func generic[A any](x A)A{return x}
+func start(){generic(1)}
+type I interface{M()}
+func method(i I){i.M()}
+func hidden(){}
+type unexported struct{}
+func(unexported) call(){hidden()}
+func unused(){}
+`)
+		cache := ssautil.NewLocalCache(result)
+		sites := func(n *callgraph.Node) map[ssa.CallInstruction]int {
+			m := make(map[ssa.CallInstruction]int)
+			if n != nil {
+				for _, edge := range n.In {
+					m[edge.Site]++
+				}
+			}
+			return m
+		}
+		var nodes [8]*callgraph.Node
+		var wg sync.WaitGroup
+		for i := range nodes {
+			wg.Go(func() { nodes[i] = cache.CallerNode(result.Pkg.Func("direct")) })
+		}
+		wg.Wait()
+		Expect(nodes[0].In).To(HaveLen(4))
+		for _, n := range nodes {
+			Expect(n).To(BeIdenticalTo(nodes[0]))
+		}
+		graph := cache.CallGraph()
+		for _, fn := range result.SrcFuncs {
+			Expect(sites(cache.CallerNode(fn))).To(Equal(sites(graph.Nodes[fn])), fn.String())
+		}
+	})
+
 	It("returns nil callgraph for nil receiver", func() {
 		var cache *ssautil.PackageAnalysisCache
 		Expect(cache.CallGraph()).To(BeNil())

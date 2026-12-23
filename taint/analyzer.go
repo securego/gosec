@@ -115,8 +115,7 @@ func makeAnalyzerRunner(rule *RuleInfo, config *Config) func(*analysis.Pass) (an
 	}
 }
 
-// Defer graph construction until the first matching call. Packages without
-// sinks only need the shared instruction index.
+// Only resolve callers when taint propagation reaches a parameter.
 func (a *Analyzer) analyzeCalls(shared *ssautil.PackageAnalysisCache) []Result {
 	var results []Result
 	for _, call := range shared.Calls() {
@@ -127,11 +126,12 @@ func (a *Analyzer) analyzeCalls(shared *ssautil.PackageAnalysisCache) []Result {
 		fn := call.Parent()
 		if a.paramTaintCache == nil {
 			a.prog = fn.Prog
-			a.SetCallGraph(shared.CallGraph())
+			a.shared = shared
 			a.paramTaintCache = make(map[paramKey]bool)
 		}
 		results = a.checkSink(results, fn, call, sink)
 	}
+	a.shared = nil
 	a.paramTaintCache = nil
 	return results
 }

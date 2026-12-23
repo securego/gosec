@@ -19,6 +19,8 @@ import (
 	"golang.org/x/tools/go/callgraph"
 	"golang.org/x/tools/go/callgraph/cha"
 	"golang.org/x/tools/go/ssa"
+
+	"github.com/securego/gosec/v2/internal/ssautil"
 )
 
 // maxTaintDepth limits recursion depth to prevent stack overflow on large codebases
@@ -236,6 +238,7 @@ type Analyzer struct {
 	sinks           map[string]Sink     // keyed by full function string
 	sanitizers      map[string]struct{} // keyed by full function string
 	callGraph       *callgraph.Graph
+	shared          *ssautil.PackageAnalysisCache
 	prog            *ssa.Program      // set at Analyze time for ArgTypeGuards resolution
 	paramTaintCache map[paramKey]bool // caches true results from isParameterTainted
 }
@@ -398,11 +401,12 @@ func (a *Analyzer) checkSink(results []Result, fn *ssa.Function, call *ssa.Call,
 			continue
 		}
 		if a.isTainted(arg, fn, make(map[ssa.Value]bool), 0) {
-			results = append(results, Result{
-				Sink:    sink,
-				SinkPos: call.Pos(),
-				Path:    a.buildPath(fn),
-			})
+			result := Result{Sink: sink, SinkPos: call.Pos()}
+			// Only the public Analyze API returns paths. The issue runner consumes sink positions only.
+			if a.shared == nil {
+				result.Path = a.buildPath(fn)
+			}
+			results = append(results, result)
 			break
 		}
 	}
@@ -931,7 +935,7 @@ func (a *Analyzer) isParameterTainted(param *ssa.Parameter, fn *ssa.Function, vi
 	}
 
 	// Use call graph to find callers and check their arguments
-	if a.callGraph == nil {
+	if a.callGraph == nil && a.shared == nil {
 		// No call graph: fall back to type-based auto-taint for source-typed params
 		// (conservative — may produce false positives, but we have no callee info).
 		if a.isSourceType(param.Type()) {
@@ -943,7 +947,12 @@ func (a *Analyzer) isParameterTainted(param *ssa.Parameter, fn *ssa.Function, vi
 		return false
 	}
 
-	node := a.callGraph.Nodes[fn]
+	var node *callgraph.Node
+	if a.shared != nil {
+		node = a.shared.CallerNode(fn)
+	} else {
+		node = a.callGraph.Nodes[fn]
+	}
 
 	// Check if parameter type is a configured source type.
 	//

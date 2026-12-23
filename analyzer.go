@@ -363,16 +363,15 @@ func (gosec *Analyzer) processBatch(buildTags, paths []string) error {
 	return nil
 }
 
-// loadBatch shares go list and dependency loading across ordinary packages in
-// one module. Unmatched paths retain load's per-directory error handling.
+// loadBatch shares go list and dependencies within each module. Unmatched
+// paths retain load's per-directory error handling.
 func (gosec *Analyzer) loadBatch(paths, buildTags []string) map[string][]*packages.Package {
 	if gosec.tests || len(paths) < 2 {
 		return nil
 	}
 	buildCtx := build.Default
 	buildCtx.BuildTags = buildTags
-	var root string
-	dirs := make([]string, 0, len(paths))
+	modules := make(map[string][]string)
 	requested := make(map[string]string, len(paths))
 	for _, path := range paths {
 		dir, err := GetPkgAbsPath(path)
@@ -380,8 +379,8 @@ func (gosec *Analyzer) loadBatch(paths, buildTags []string) map[string][]*packag
 			continue
 		}
 		module := FindModuleRoot(dir)
-		if module == "" || (root != "" && root != module) {
-			return nil
+		if module == "" {
+			continue
 		}
 		if _, duplicate := requested[dir]; duplicate {
 			return nil
@@ -389,13 +388,40 @@ func (gosec *Analyzer) loadBatch(paths, buildTags []string) map[string][]*packag
 		if _, err := buildCtx.ImportDir(path, build.ImportComment); err != nil {
 			continue
 		}
-		root = module
-		dirs = append(dirs, dir)
+		modules[module] = append(modules[module], dir)
 		requested[dir] = path
 	}
-	if len(dirs) < 2 {
-		return nil
+	var loads errgroup.Group
+	loads.SetLimit(max(1, gosec.concurrency))
+	groups := make([]map[string][]*packages.Package, len(modules))
+	n := 0
+	for root, dirs := range modules {
+		if len(dirs) < 2 {
+			continue
+		}
+		if len(modules) == 1 {
+			return gosec.loadModule(root, dirs, buildTags, requested)
+		}
+		group := &groups[n]
+		n++
+		loads.Go(func() error {
+			*group = gosec.loadModule(root, dirs, buildTags, requested)
+			return nil
+		})
 	}
+	_ = loads.Wait()
+	var loaded map[string][]*packages.Package
+	for _, group := range groups[:n] {
+		if loaded == nil {
+			loaded = group
+		} else {
+			maps.Copy(loaded, group)
+		}
+	}
+	return loaded
+}
+
+func (gosec *Analyzer) loadModule(root string, dirs, buildTags []string, requested map[string]string) map[string][]*packages.Package {
 	conf := &packages.Config{
 		Dir:        root,
 		Mode:       LoadMode | packages.NeedForTest,
@@ -636,7 +662,7 @@ func (gosec *Analyzer) checkAnalyzers(pkg *packages.Package, allIgnores ignores)
 		gosec.logger.Print(errMessage)
 		return nil, &Metrics{}
 	}
-	return gosec.checkAnalyzersWithSSA(pkg, ssaResult, allIgnores)
+	return gosec.runWithCache(pkg, ssaResult, allIgnores, ssautil.NewLocalCache(ssaResult))
 }
 
 // CheckAnalyzersWithSSA runs analyzers on a given package using an existing SSA result.
@@ -648,7 +674,10 @@ func (gosec *Analyzer) CheckAnalyzersWithSSA(pkg *packages.Package, ssaResult *b
 
 // checkAnalyzersWithSSA runs analyzers on a given package using an existing SSA result (Stateless API).
 func (gosec *Analyzer) checkAnalyzersWithSSA(pkg *packages.Package, ssaResult *buildssa.SSA, allIgnores ignores) ([]*issue.Issue, *Metrics) {
-	sharedCache := ssautil.NewPackageAnalysisCache(ssaResult)
+	return gosec.runWithCache(pkg, ssaResult, allIgnores, ssautil.NewPackageAnalysisCache(ssaResult))
+}
+
+func (gosec *Analyzer) runWithCache(pkg *packages.Package, ssaResult *buildssa.SSA, allIgnores ignores, sharedCache *ssautil.PackageAnalysisCache) ([]*issue.Issue, *Metrics) {
 	ssaAnalyzerResult := &ssautil.SSAAnalyzerResult{
 		Config: gosec.Config(),
 		Logger: gosec.logger,
@@ -953,13 +982,33 @@ func (v *astVisitor) Visit(n ast.Node) ast.Visitor {
 
 // updateIgnores parses comments to find and update ignored rules.
 func (v *astVisitor) updateIgnores() {
+	if v.ignoreNosec {
+		return
+	}
+	// NoSecTag always adds '#', including for custom tags. Keep the whole
+	// group for parsing so multi-line justifications are preserved.
+	var nodes []ast.Node
+	for node, groups := range v.context.Comments {
+		if slices.ContainsFunc(groups, mayHaveDirective) {
+			nodes = append(nodes, node)
+		}
+	}
 	// Keep tracked suppression justifications in source order.
-	nodes := slices.SortedFunc(maps.Keys(v.context.Comments), func(a, b ast.Node) int {
+	slices.SortFunc(nodes, func(a, b ast.Node) int {
 		return cmp.Or(cmp.Compare(a.Pos(), b.Pos()), cmp.Compare(a.End(), b.End()))
 	})
 	for _, c := range nodes {
 		v.updateIgnoredRulesForNode(c)
 	}
+}
+
+func mayHaveDirective(group *ast.CommentGroup) bool {
+	for _, c := range group.List {
+		if strings.Contains(c.Text, "#") || strings.HasPrefix(c.Text, directivePrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // adjustedFilename returns the file name that issue.New reports for pos, with //line directives applied.
@@ -999,9 +1048,6 @@ func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
 
 // ignore returns the rules suppressed by each nosec directive in the comments of a node.
 func (v *astVisitor) ignore(n ast.Node) []noSecSuppression {
-	if v.ignoreNosec {
-		return nil
-	}
 	groups, ok := v.context.Comments[n]
 	if !ok {
 		return nil

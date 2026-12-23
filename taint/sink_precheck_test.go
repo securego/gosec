@@ -98,6 +98,42 @@ func Constant() { Sink("safe") }
 	}
 }
 
+func TestLocalCallerTaint(t *testing.T) {
+	for _, tc := range []struct {
+		name, caller string
+		want         int
+	}{
+		{"direct source", `Forward(Source())`, 1},
+		{"direct constant", `Forward("constant")`, 0},
+		{"deferred source", `defer Forward(Source())`, 1},
+		{"goroutine source", `go Forward(Source())`, 1},
+		{"dynamic source", `f(Source())`, 1},
+		{"dynamic constant", `f("constant")`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, result := sinkPrecheckPass(t, `package p
+func Source() string { return "" }
+func Sink(string) {}
+func Forward(s string) { Sink(s) }
+func Caller(f func(string)) { `+tc.caller+` }
+`, "Forward")
+			result.SrcFuncs = append(result.SrcFuncs, result.Pkg.Func("Caller"), result.Pkg.Func("Source"), result.Pkg.Func("Sink"))
+			cfg := &Config{Sources: []Source{{Package: "p", Name: "Source", IsFunc: true}}, Sinks: []Sink{{Package: "p", Method: "Sink"}}}
+			got := New(cfg).analyzeCalls(ssautil.NewLocalCache(result))
+			want := New(cfg).Analyze(result.Pkg.Prog, result.SrcFuncs)
+			require.Len(t, want, tc.want)
+			require.Len(t, got, len(want))
+			for i := range got {
+				require.Equal(t, want[i].SinkPos, got[i].SinkPos)
+				require.Nil(t, got[i].Path, "the issue runner does not consume paths")
+				require.Len(t, want[i].Path, 2, "Analyze must still return the caller and sink function")
+				require.Same(t, result.Pkg.Func("Caller"), want[i].Path[0])
+				require.Same(t, result.Pkg.Func("Forward"), want[i].Path[1])
+			}
+		})
+	}
+}
+
 func TestRunnerWithoutSinksDoesNotBuildCallGraph(t *testing.T) {
 	pass, result := sinkPrecheckPass(t, "package p\nfunc F() {}\n", "F")
 	// A nil Prog makes any call graph build panic.
