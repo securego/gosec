@@ -1785,4 +1785,75 @@ func main() {
 	fmt.Println(aead.Seal(nil, []byte("ILoveMyNonce"), []byte("message"), nil))
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`package main
+
+import (
+	"fmt"
+
+	"golang.org/x/crypto/nacl/secretbox"
+)
+
+func main() {
+	var key [32]byte
+	nonce := [24]byte{1, 2, 3}
+	fmt.Println(secretbox.Seal(nil, []byte("message"), &nonce, &key))
+	}
+`}, 1, gosec.NewConfig()},
+
+
+
+
+	{[]string{`package main
+import (
+"fmt"
+"golang.org/x/crypto/nacl/box"
+)
+func main() {
+var publicKey, privateKey [32]byte
+nonce := [24]byte{1, 2, 3}
+fmt.Println(box.Seal(nil, []byte("message"), &nonce, &publicKey, &privateKey))
+}
+`}, 1, gosec.NewConfig()},
+
+	{[]string{`package main
+import (
+"fmt"
+"golang.org/x/crypto/chacha20"
+)
+func main() {
+key := make([]byte, 32)
+nonce := []byte("123456789012")
+cipher, _ := chacha20.NewUnauthenticatedCipher(key, nonce)
+fmt.Println(cipher)
+}
+`}, 1, gosec.NewConfig()},
+
+	{[]string{`package main
+import (
+"crypto/rand"
+"fmt"
+"golang.org/x/crypto/nacl/secretbox"
+)
+func main() {
+var key [32]byte
+var nonce [24]byte
+if _, err := rand.Read(nonce[:]); err != nil {
+panic(err)
+}
+fmt.Println(secretbox.Seal(nil, []byte("message"), &nonce, &key))
+}
+`}, 0, gosec.NewConfig()},
+
+	{[]string{`package main
+import (
+"fmt"
+"golang.org/x/crypto/nacl/secretbox"
+)
+func main() {
+var key [32]byte
+nonce := [24]byte{1, 2, 3}
+message, _ := secretbox.Open(nil, []byte("ciphertext"), &nonce, &key)
+fmt.Println(message)
+}
+`}, 0, gosec.NewConfig()},
 }
