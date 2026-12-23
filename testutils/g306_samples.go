@@ -175,4 +175,33 @@ func main() {
 	}
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+// permissions are still checked when os is dot-imported
+package main
+
+import (
+	"fmt"
+	. "os"
+)
+
+func main() {
+	if err := WriteFile("/tmp/thing", []byte("data"), 0o644); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	. "os"
+)
+
+func main() {
+	if err := WriteFile("/tmp/thing", []byte("data"), 0o600); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 0, gosec.NewConfig()},
 }

@@ -244,4 +244,41 @@ func main() {
 	println(nums[0])
 }
 `}, 3, gosec.NewConfig()},
+	{[]string{`
+// math/rand functions are still reported when the package is dot-imported
+package main
+
+import . "math/rand"
+
+func main() {
+	println(Intn(10)) // bad
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// a function of the analyzed package is not math/rand.Intn, even when the
+// package is itself named rand
+package rand
+
+import (
+	crand "crypto/rand"
+	"math/big"
+	"math/rand"
+)
+
+// Intn returns a value in [0, n) read from the system random source.
+func Intn(n int) int {
+	v, err := crand.Int(crand.Reader, big.NewInt(int64(n)))
+	if err != nil {
+		panic(err)
+	}
+	return int(v.Int64())
+}
+
+func Pick(items []string) string {
+	rand.Shuffle(len(items), func(i, j int) { // not security-sensitive
+		items[i], items[j] = items[j], items[i]
+	})
+	return items[Intn(len(items))]
+}
+`}, 0, gosec.NewConfig()},
 }

@@ -312,6 +312,69 @@ var _ = Describe("Helpers", func() {
 			Expect(result).Should(HaveKeyWithValue("main", "new"))
 		})
 	})
+	Context("when matching a call by package", func() {
+		// countCalls reports how many call expressions in source
+		// MatchCallByPackage attributes to the given functions of pkgPath.
+		countCalls := func(source, pkgPath string, names ...string) int {
+			pkg := testutils.NewTestPackage()
+			defer pkg.Close()
+			pkg.AddFile("main.go", source)
+			ctx := pkg.CreateContext("main.go")
+
+			matched := 0
+			visitor := testutils.NewMockVisitor()
+			visitor.Context = ctx
+			visitor.Callback = func(n ast.Node, ctx *gosec.Context) bool {
+				if _, ok := gosec.MatchCallByPackage(n, ctx, pkgPath, names...); ok {
+					matched++
+				}
+				return true
+			}
+			ast.Walk(visitor, ctx.Root)
+			return matched
+		}
+
+		It("should match a call qualified with the package name", func() {
+			Expect(countCalls(`
+package main
+
+import "os"
+
+func main() {
+	_ = os.WriteFile("/tmp/thing", []byte("data"), 0o600)
+}
+`, "os", "WriteFile")).Should(Equal(1))
+		})
+
+		It("should match a call to a function of a dot-imported package", func() {
+			Expect(countCalls(`
+package main
+
+import . "os"
+
+func main() {
+	_ = WriteFile("/tmp/thing", []byte("data"), 0o600)
+}
+`, "os", "WriteFile")).Should(Equal(1))
+		})
+
+		It("should not match a function of the analyzed package named like an imported one", func() {
+			Expect(countCalls(`
+package os
+
+import "os"
+
+func WriteFile(name string, data []byte) error {
+	return os.WriteFile(name, data, 0o600)
+}
+
+func Save(data []byte) error {
+	return WriteFile("/tmp/thing", data)
+}
+`, "os", "WriteFile")).Should(Equal(1))
+		})
+	})
+
 	Context("when getting binary expression operands", func() {
 		It("should return all operands of a binary expression", func() {
 			pkg := testutils.NewTestPackage()
