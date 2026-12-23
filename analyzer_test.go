@@ -1663,8 +1663,8 @@ func main() {
 			pkg := testutils.NewTestPackage()
 			defer pkg.Close()
 			pkg.AddFile("foo.go", `
-				package foo
 				// Code generated some-generator DO NOT EDIT.
+				package foo
 				func test() error {
 				  return nil
 				}
@@ -1706,8 +1706,8 @@ func main() {
 			pkg := testutils.NewTestPackage()
 			defer pkg.Close()
 			pkg.AddFile("foo.go", `
-				package main
 				// Code generated some-generator DO NOT EDIT.
+				package main
         import (
           "fmt"
         )
