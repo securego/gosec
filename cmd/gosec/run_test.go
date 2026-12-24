@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/securego/gosec/v2"
 	"github.com/securego/gosec/v2/cmd/vflag"
 )
 
@@ -166,6 +167,62 @@ func TestRun_QuietReportsPackageErrors(t *testing.T) {
 	}
 }
 
+func TestRun_QuietJSONReport(t *testing.T) {
+	t.Parallel()
+
+	const (
+		broken = "package main\n\nfunc main() { missing() }\n"
+		clean  = "package main\n\nfunc main() {}\n"
+	)
+
+	for _, tc := range []struct {
+		name     string
+		source   string
+		scenario string
+		wantExit int
+	}{
+		{"package error", broken, "quiet-json", exitFailure},
+		{"package error with no-fail", broken, "quiet-json-no-fail", exitSuccess},
+		{"clean", clean, "quiet-json", exitSuccess},
+		{"clean with no-fail", clean, "quiet-json-no-fail", exitSuccess},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/demo\n\ngo 1.22\n")
+			writeFile(t, filepath.Join(dir, "main.go"), tc.source)
+			out := filepath.Join(t.TempDir(), "report.json")
+
+			code := runInSubprocess(t, tc.scenario, "GOSEC_RUN_DIR="+dir, "GOSEC_RUN_OUT="+out)
+			if code != tc.wantExit {
+				t.Fatalf("exit code = %d, want %d", code, tc.wantExit)
+			}
+			if tc.source == clean {
+				if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("expected no report, got %v", err)
+				}
+				return
+			}
+
+			raw, err := os.ReadFile(filepath.Clean(out))
+			if err != nil {
+				t.Fatalf("failed to read report: %v", err)
+			}
+			var report gosec.ReportInfo
+			if err := json.Unmarshal(raw, &report); err != nil {
+				t.Fatalf("failed to parse report: %v", err)
+			}
+			for file, errs := range report.Errors {
+				for _, e := range errs {
+					if filepath.Base(file) == "main.go" && strings.Contains(e.Err, "undefined: missing") {
+						return
+					}
+				}
+			}
+			t.Fatalf("expected the missing symbol error in main.go, got %s", raw)
+		})
+	}
+}
+
 func TestRun_QuietWritesNoReportWhenClean(t *testing.T) {
 	t.Parallel()
 
@@ -264,7 +321,11 @@ func TestRunHelperProcess(t *testing.T) {
 		os.Args = []string{"gosec", "/definitely/not/a/path"}
 	case "flag-after-package":
 		os.Args = []string{"gosec", ".", "-fmt=json"}
-	case "recursive-quiet":
+	case "recursive-quiet", "quiet-json", "quiet-json-no-fail":
+		if scenario != "recursive-quiet" {
+			*flagFormat = "json"
+			*flagNoFail = scenario == "quiet-json-no-fail"
+		}
 		if err := os.Chdir(os.Getenv("GOSEC_RUN_DIR")); err != nil {
 			os.Exit(2)
 		}
