@@ -614,4 +614,22 @@ func main() {
 	net.Listen("tcp", addr)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// Typed addresses assigned from each other
+package main
+
+import "net"
+
+func main() {
+	a := &net.TCPAddr{IP: net.IPv4zero, Port: 2000}
+	b := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 2000}
+	a, b = b, a
+	net.ListenTCP("tcp", a)
+	net.ListenTCP("tcp", b)
+
+	ip := net.IPv4zero
+	ip = net.IP(ip)
+	net.ListenUDP("udp", &net.UDPAddr{IP: ip, Port: 2000})
+}
+`}, 2, gosec.NewConfig()},
 }

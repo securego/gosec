@@ -204,7 +204,9 @@ func resolveIdentExpr(ident *ast.Ident, c *gosec.Context) ast.Expr {
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch node := n.(type) {
 			case *ast.AssignStmt:
-				if node.Pos() >= ident.Pos() {
+				// An assignment that contains ident, as in a, b = b, a, has
+				// not taken effect where ident is read.
+				if node.End() > ident.Pos() {
 					return true
 				}
 				for i, lhs := range node.Lhs {
