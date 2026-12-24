@@ -165,4 +165,32 @@ func main() {
 	}
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if err := os.MkdirAll("/tmp/mydir", os.ModePerm); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 0, gosec.Config{"G301": "0777"}},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if err := os.MkdirAll("/tmp/mydir", os.ModePerm); err != nil {
+		fmt.Println(err)
+	}
+}
+`}, 1, gosec.Config{"G301": "0775"}},
 }
