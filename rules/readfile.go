@@ -140,6 +140,16 @@ func (r *readfile) isSafeJoin(call *ast.CallExpr, c *gosec.Context) bool {
 	return hasBaseDir && hasCleanArg
 }
 
+// isConstJoin reports whether every path element of a Join call is a constant
+func isConstJoin(call *ast.CallExpr, c *gosec.Context) bool {
+	for _, arg := range call.Args {
+		if _, ok := tempPathValue(arg, c); !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *readfile) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
 	// Track assignments and var declarations from Clean() or Join()
 	switch node := n.(type) {
@@ -191,7 +201,8 @@ func (r *readfile) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
 						if r.isFilepathClean(v, c) {
 							return nil, nil
 						}
-						if jc, ok := joinCall.(*ast.CallExpr); ok && r.isSafeJoin(jc, c) {
+						if jc, ok := joinCall.(*ast.CallExpr); ok &&
+							(r.isSafeJoin(jc, c) || (isConstJoin(jc, c) && !assignedAfterDecl(ident, c))) {
 							return nil, nil
 						}
 						iss := c.NewIssue(n, r.ID(), r.What, r.Severity, r.Confidence)

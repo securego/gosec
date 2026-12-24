@@ -416,4 +416,52 @@ func main() {
 	defer f.Close()
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+// Join of constant elements held in a variable (no issue)
+package main
+
+import (
+	"os"
+	"path/filepath"
+)
+
+const dir = "testdata"
+
+var golden = filepath.Join(dir, "golden.json")
+
+func main() {
+	os.Open(filepath.Join(dir, "input.json"))
+	p := filepath.Join(dir, "input.json")
+	os.Open(p)
+	os.ReadFile(golden)
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// Join of constant elements that is replaced or may be changed later
+package main
+
+import (
+	"flag"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	p := filepath.Join("testdata", "input.json")
+	if v := os.Getenv("INPUT"); v != "" {
+		p = v
+	}
+	os.Open(p)
+
+	q := filepath.Join("testdata", "input.json")
+	flag.StringVar(&q, "input", q, "input file")
+	flag.Parse()
+	os.Open(q)
+
+	dir := "testdata"
+	dir = os.Args[1]
+	s := filepath.Join(dir, "input.json")
+	os.Open(s)
+}
+`}, 3, gosec.NewConfig()},
 }
