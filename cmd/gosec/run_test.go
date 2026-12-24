@@ -105,12 +105,26 @@ func main() {
 	_ = l
 }
 `)
-	out := filepath.Join(t.TempDir(), "report.sarif")
-
-	code := runInSubprocess(t, "recursive-sarif", "GOSEC_RUN_DIR="+dir, "GOSEC_RUN_OUT="+out)
-	if code != exitFailure {
-		t.Fatalf("unexpected exit code: got %d want %d", code, exitFailure)
+	for _, tc := range []struct {
+		scenario string
+		wantExit int
+	}{
+		{"recursive-sarif", exitFailure},
+		{"recursive-sarif-no-fail", exitSuccess},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "report.sarif")
+			code := runInSubprocess(t, tc.scenario, "GOSEC_RUN_DIR="+dir, "GOSEC_RUN_OUT="+out)
+			if code != tc.wantExit {
+				t.Fatalf("exit code = %d, want %d", code, tc.wantExit)
+			}
+			checkSARIFReport(t, out)
+		})
 	}
+}
+
+func checkSARIFReport(t *testing.T, out string) {
+	t.Helper()
 
 	raw, err := os.ReadFile(filepath.Clean(out))
 	if err != nil {
@@ -119,11 +133,15 @@ func main() {
 	var report struct {
 		Runs []struct {
 			Results []struct {
+				RuleID    string `json:"ruleId"`
 				Locations []struct {
 					PhysicalLocation struct {
 						ArtifactLocation struct {
 							URI string `json:"uri"`
 						} `json:"artifactLocation"`
+						Region struct {
+							StartLine int `json:"startLine"`
+						} `json:"region"`
 					} `json:"physicalLocation"`
 				} `json:"locations"`
 			} `json:"results"`
@@ -135,12 +153,19 @@ func main() {
 	if len(report.Runs) != 1 || len(report.Runs[0].Results) == 0 {
 		t.Fatalf("expected results in the report, got %s", raw)
 	}
+	found := false
 	for _, result := range report.Runs[0].Results {
 		for _, location := range result.Locations {
 			if got := location.PhysicalLocation.ArtifactLocation.URI; got != "main.go" {
 				t.Fatalf("unexpected artifact URI: got %q want %q", got, "main.go")
 			}
+			if result.RuleID == "G102" && location.PhysicalLocation.Region.StartLine == 6 {
+				found = true
+			}
 		}
+	}
+	if !found {
+		t.Fatalf("expected G102 at main.go:6, got %s", raw)
 	}
 }
 
@@ -270,7 +295,8 @@ func TestRunHelperProcess(t *testing.T) {
 		}
 		*flagRecursive = true
 		*flagOutput = os.Getenv("GOSEC_RUN_OUT")
-	case "recursive-sarif":
+	case "recursive-sarif", "recursive-sarif-no-fail":
+		*flagNoFail = scenario == "recursive-sarif-no-fail"
 		if err := os.Chdir(os.Getenv("GOSEC_RUN_DIR")); err != nil {
 			os.Exit(2)
 		}
