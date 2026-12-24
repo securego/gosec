@@ -15,9 +15,11 @@
 package analyzers
 
 import (
-	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
+	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/buildssa"
@@ -36,29 +38,45 @@ func newInsecureCookieAnalyzer(id string, description string) *analysis.Analyzer
 	}
 }
 
-// cookieState tracks the security-relevant fields set on a single http.Cookie allocation.
+// cookiePath names a memory location by the value it is reached from and the
+// fields, constant indexes and dereferences ("*") that lead to it. Each access
+// to a field is its own SSA value, and the path is what they have in common.
+type cookiePath struct {
+	base ssa.Value
+	path string
+}
+
+// cookieState tracks the security-relevant fields set on a single http.Cookie.
 type cookieState struct {
-	allocPos    token.Pos
-	secureSet   bool
-	httpOnlySet bool
-	sameSiteSet bool
-	// Track the actual values when explicitly set
-	secureTrue   bool
-	httpOnlyTrue bool
+	pos token.Pos
+	// The last constant value each attribute was set to.
+	secure       bool
+	httpOnly     bool
 	sameSiteSafe bool // SameSiteStrictMode (3) or SameSiteLaxMode (2)
+	// unsafeStore is set when an attribute was given a value that is not known
+	// to be safe.
+	unsafeStore bool
 }
 
 type insecureCookieState struct {
 	*BaseAnalyzerState
-	cookies     map[ssa.Value]*cookieState
+	cookies     map[cookiePath]*cookieState
 	issuesByPos map[token.Pos]*issue.Issue
+	// assigned holds the cookies that each location was assigned, as a pointer
+	// or as a composite literal.
+	assigned map[cookiePath][]ssa.Value
+	// copied holds the locations that were assigned a struct or an array from
+	// elsewhere, so that not all of their fields are set by the code that is seen.
+	copied map[cookiePath]bool
 }
 
 func newInsecureCookieState(pass *analysis.Pass) *insecureCookieState {
 	return &insecureCookieState{
 		BaseAnalyzerState: NewBaseState(pass),
-		cookies:           make(map[ssa.Value]*cookieState),
+		cookies:           make(map[cookiePath]*cookieState),
 		issuesByPos:       make(map[token.Pos]*issue.Issue),
+		assigned:          make(map[cookiePath][]ssa.Value),
+		copied:            make(map[cookiePath]bool),
 	}
 }
 
@@ -76,14 +94,29 @@ func runInsecureCookieAnalysis(pass *analysis.Pass) (any, error) {
 		return nil, nil
 	}
 
-	// Phase 1: Collect field stores on http.Cookie allocations.
+	// Phase 1: Collect the stores that set a cookie field, and the other stores,
+	// which tell what cookie a pointer refers to.
+	var fieldStores, otherStores []*ssa.Store
 	TraverseSSA(funcs, func(_ *ssa.BasicBlock, instr ssa.Instruction) {
 		store, ok := instr.(*ssa.Store)
 		if !ok {
 			return
 		}
-		state.trackCookieFieldStore(store)
+		if fieldAddr, ok := store.Addr.(*ssa.FieldAddr); ok && isHTTPCookiePointerType(fieldAddr.X.Type()) {
+			fieldStores = append(fieldStores, store)
+			return
+		}
+		otherStores = append(otherStores, store)
 	})
+	if len(fieldStores) == 0 {
+		return nil, nil
+	}
+	for _, store := range otherStores {
+		state.trackAssignment(store)
+	}
+	for _, store := range fieldStores {
+		state.trackCookieFieldStore(store)
+	}
 
 	// Phase 2: Report cookies missing secure attributes.
 	state.reportInsecureCookies()
@@ -99,13 +132,44 @@ func runInsecureCookieAnalysis(pass *analysis.Pass) (any, error) {
 	return issues, nil
 }
 
+// trackAssignment records a store of a cookie pointer, or of a whole struct or
+// array that may hold a cookie.
+func (s *insecureCookieState) trackAssignment(store *ssa.Store) {
+	loc := cookieLocation(store.Addr)
+	if isHTTPCookiePointerType(store.Val.Type()) {
+		s.assigned[loc] = append(s.assigned[loc], store.Val)
+		return
+	}
+	if literal := cookieLiteral(store.Val); literal != nil {
+		s.assigned[loc] = append(s.assigned[loc], literal)
+		return
+	}
+	if _, ok := store.Val.(*ssa.Const); ok {
+		return
+	}
+	switch store.Val.Type().Underlying().(type) {
+	case *types.Struct, *types.Array:
+		s.copied[loc] = true
+	}
+}
+
+// cookieLiteral returns the temporary variable that holds v when v is the value
+// of an http.Cookie composite literal.
+func cookieLiteral(v ssa.Value) ssa.Value {
+	load, ok := v.(*ssa.UnOp)
+	if !ok || load.Op != token.MUL {
+		return nil
+	}
+	alloc, ok := load.X.(*ssa.Alloc)
+	if !ok || alloc.Comment != "complit" || !isHTTPCookiePointerType(alloc.Type()) {
+		return nil
+	}
+	return alloc
+}
+
 func (s *insecureCookieState) trackCookieFieldStore(store *ssa.Store) {
 	fieldAddr, ok := store.Addr.(*ssa.FieldAddr)
 	if !ok {
-		return
-	}
-
-	if !isHTTPCookiePointerType(fieldAddr.X.Type()) {
 		return
 	}
 
@@ -114,33 +178,33 @@ func (s *insecureCookieState) trackCookieFieldStore(store *ssa.Store) {
 		return
 	}
 
-	root := cookieRoot(fieldAddr.X, 0)
-	if root == nil {
-		return
-	}
-
-	cs := s.getOrCreateCookieState(root)
-
-	switch fieldName {
-	case "Secure":
-		cs.secureSet = true
-		if b, ok := cookieBoolValue(store.Val); ok {
-			cs.secureTrue = b
-		}
-	case "HttpOnly":
-		cs.httpOnlySet = true
-		if b, ok := cookieBoolValue(store.Val); ok {
-			cs.httpOnlyTrue = b
-		}
-	case "SameSite":
-		cs.sameSiteSet = true
-		if c, ok := store.Val.(*ssa.Const); ok && c.Value != nil {
+	cookies, exact := s.resolveCookies(fieldAddr.X, make(map[ssa.Value]bool))
+	for _, cookie := range cookies {
+		cs := s.getOrCreateCookieState(cookie, fieldAddr)
+		switch fieldName {
+		case "Secure":
+			b, known := cookieBoolValue(store.Val)
+			cs.set(&cs.secure, b, known, exact)
+		case "HttpOnly":
+			b, known := cookieBoolValue(store.Val)
+			cs.set(&cs.httpOnly, b, known, exact)
+		case "SameSite":
 			// http.SameSiteLaxMode = 2, http.SameSiteStrictMode = 3
-			val, isInt := intConstValue(c)
-			if isInt && (val == 2 || val == 3) {
-				cs.sameSiteSafe = true
-			}
+			val, known := GetConstantInt64(store.Val)
+			cs.set(&cs.sameSiteSafe, val == 2 || val == 3, known, exact)
 		}
+	}
+}
+
+// set records a store to an attribute. A value that is not constant leaves the
+// last constant in place, and so does a safe value that may have been set on
+// another cookie.
+func (cs *cookieState) set(attribute *bool, safe, known, exact bool) {
+	if known && (exact || !safe) {
+		*attribute = safe
+	}
+	if !known || !safe {
+		cs.unsafeStore = true
 	}
 }
 
@@ -162,37 +226,45 @@ func cookieBoolValue(v ssa.Value) (bool, bool) {
 	return false, false
 }
 
-func (s *insecureCookieState) getOrCreateCookieState(root ssa.Value) *cookieState {
-	if cs, ok := s.cookies[root]; ok {
+func (s *insecureCookieState) getOrCreateCookieState(cookie ssa.Value, fieldAddr *ssa.FieldAddr) *cookieState {
+	loc := cookieLocation(cookie)
+	if cs, ok := s.cookies[loc]; ok {
 		return cs
 	}
-	cs := &cookieState{allocPos: root.Pos()}
-	s.cookies[root] = cs
+	cs := &cookieState{pos: cookie.Pos()}
+	if cs.pos == token.NoPos {
+		cs.pos = fieldAddr.Pos()
+	}
+	s.cookies[loc] = cs
 	return cs
 }
 
 func (s *insecureCookieState) reportInsecureCookies() {
-	for _, cs := range s.cookies {
-		if cs.allocPos == token.NoPos {
-			continue
+	for loc, cs := range s.cookies {
+		insecure := cs.unsafeStore
+		if s.startsWithoutAttributes(loc) {
+			insecure = !cs.secure || !cs.httpOnly || !cs.sameSiteSafe
 		}
-
-		// Check: Secure must be explicitly set to true
-		if !cs.secureSet || !cs.secureTrue {
-			s.addIssue(cs.allocPos, "http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute")
-			continue
-		}
-		// Check: HttpOnly must be explicitly set to true
-		if !cs.httpOnlySet || !cs.httpOnlyTrue {
-			s.addIssue(cs.allocPos, "http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute")
-			continue
-		}
-		// Check: SameSite must be Lax or Strict
-		if !cs.sameSiteSet || !cs.sameSiteSafe {
-			s.addIssue(cs.allocPos, "http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute")
-			continue
+		if insecure {
+			s.addIssue(cs.pos, "http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute")
 		}
 	}
+}
+
+// startsWithoutAttributes reports whether the cookie at loc is known to have no
+// security attribute until the code sets one. The attributes of a cookie that
+// was copied, or that comes from a caller, a call or a field, may have been set
+// where they are not seen.
+func (s *insecureCookieState) startsWithoutAttributes(loc cookiePath) bool {
+	if _, ok := loc.base.(*ssa.Alloc); !ok || strings.Contains(loc.path, "*") {
+		return false
+	}
+	for copied := range s.copied {
+		if copied.base == loc.base && strings.HasPrefix(loc.path, copied.path) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *insecureCookieState) addIssue(pos token.Pos, msg string) {
@@ -247,41 +319,84 @@ func httpCookieFieldName(fieldAddr *ssa.FieldAddr) (string, bool) {
 	return st.Field(fieldAddr.Field).Name(), true
 }
 
-// cookieRoot traces a value back to its http.Cookie allocation root.
-func cookieRoot(v ssa.Value, depth int) ssa.Value {
-	if v == nil || depth > MaxDepth {
+// resolveCookies returns the cookies that the pointer v can point to. The result
+// is not exact when more than one cookie was assigned to the location that v
+// refers to, because the one that is left there is not known.
+func (s *insecureCookieState) resolveCookies(v ssa.Value, visited map[ssa.Value]bool) (cookies []ssa.Value, exact bool) {
+	if visited[v] || isNilValue(v) {
+		return nil, true
+	}
+	visited[v] = true
+
+	exact = true
+	var sources []ssa.Value
+	switch value := v.(type) {
+	case *ssa.Phi:
+		sources = value.Edges
+	case *ssa.UnOp:
+		sources = s.assigned[cookieLocation(value.X)]
+		exact = len(sources) == 1
+	}
+	if len(sources) == 0 {
+		loc := cookieLocation(v)
+		sources = s.assigned[loc]
+		exact = len(sources) == 1 && !s.copied[loc]
+	}
+	if len(sources) == 0 {
+		return []ssa.Value{v}, true
+	}
+	for _, source := range sources {
+		resolved, sourceExact := s.resolveCookies(source, visited)
+		cookies = append(cookies, resolved...)
+		exact = exact && sourceExact
+	}
+	return cookies, exact
+}
+
+// cookieLocation returns the location that the address v refers to.
+func cookieLocation(v ssa.Value) cookiePath {
+	var loc cookiePath
+	switch value := v.(type) {
+	case *ssa.FieldAddr:
+		loc = cookieLocation(value.X)
+		loc.path += "." + strconv.Itoa(value.Field) + "/"
+		return loc
+	case *ssa.IndexAddr:
+		if index, ok := GetConstantInt64(value.Index); ok {
+			loc = cookieLocation(value.X)
+			loc.path += "[" + strconv.FormatInt(index, 10) + "]"
+			return loc
+		}
+	case *ssa.Slice:
+		if value.Low == nil {
+			return cookieLocation(value.X)
+		}
+	case *ssa.UnOp:
+		if value.Op == token.MUL {
+			loc = cookieLocation(value.X)
+			loc.path += "*"
+			return loc
+		}
+	case *ssa.FreeVar:
+		if binding := closureBinding(value); binding != nil {
+			return cookieLocation(binding)
+		}
+	}
+	return cookiePath{base: v}
+}
+
+// closureBinding returns the variable that a closure captures as freeVar.
+func closureBinding(freeVar *ssa.FreeVar) ssa.Value {
+	closure := freeVar.Parent()
+	refs := closure.Referrers()
+	if refs == nil {
 		return nil
 	}
-	if isHTTPCookiePointerType(v.Type()) {
-		return v
-	}
-	switch value := v.(type) {
-	case *ssa.ChangeType:
-		return cookieRoot(value.X, depth+1)
-	case *ssa.MakeInterface:
-		return cookieRoot(value.X, depth+1)
-	case *ssa.TypeAssert:
-		return cookieRoot(value.X, depth+1)
-	case *ssa.UnOp:
-		return cookieRoot(value.X, depth+1)
-	case *ssa.FieldAddr:
-		return cookieRoot(value.X, depth+1)
-	case *ssa.Phi:
-		if len(value.Edges) > 0 {
-			return cookieRoot(value.Edges[0], depth+1)
+	index := slices.Index(closure.FreeVars, freeVar)
+	for _, ref := range *refs {
+		if site, ok := ref.(*ssa.MakeClosure); ok && index >= 0 && index < len(site.Bindings) {
+			return site.Bindings[index]
 		}
 	}
 	return nil
-}
-
-// intConstValue extracts an int64 from an ssa.Const.
-func intConstValue(c *ssa.Const) (int64, bool) {
-	if c == nil || c.Value == nil {
-		return 0, false
-	}
-	if c.Value.Kind() != constant.Int {
-		return 0, false
-	}
-	val, ok := constant.Int64Val(c.Value)
-	return val, ok
 }
