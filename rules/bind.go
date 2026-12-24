@@ -33,8 +33,8 @@ type bindsToAllNetworkInterfaces struct {
 }
 
 func (r *bindsToAllNetworkInterfaces) Match(n ast.Node, c *gosec.Context) (*issue.Issue, error) {
-	// net.ListenTCP and net.ListenUDP take a typed address; a nil or
-	// unspecified IP in that address binds to all interfaces.
+	// net.ListenTCP, net.ListenUDP and net.ListenIP take a typed address; a
+	// nil or unspecified IP in that address binds to all interfaces.
 	if typedCall := r.typedAddrCalls.ContainsCallExpr(n, c); typedCall != nil {
 		if len(typedCall.Args) > 1 && typedAddrBindsToAllInterfaces(typedCall.Args[1], c) {
 			return c.NewIssue(n, r.ID(), r.What, r.Severity, r.Confidence), nil
@@ -71,8 +71,8 @@ func (r *bindsToAllNetworkInterfaces) Match(n ast.Node, c *gosec.Context) (*issu
 }
 
 // typedAddrBindsToAllInterfaces reports whether the address argument of
-// net.ListenTCP or net.ListenUDP leaves the IP unspecified, so the socket
-// binds to all network interfaces. An address whose IP cannot be
+// net.ListenTCP, net.ListenUDP or net.ListenIP leaves the IP unspecified, so
+// the socket binds to all network interfaces. An address whose IP cannot be
 // determined statically is not reported.
 func typedAddrBindsToAllInterfaces(expr ast.Expr, c *gosec.Context) bool {
 	switch e := ast.Unparen(expr).(type) {
@@ -105,7 +105,7 @@ func typedAddrBindsToAllInterfaces(expr ast.Expr, c *gosec.Context) bool {
 		return true
 	case *ast.CallExpr:
 		if pkg, fn, err := gosec.GetCallInfo(e, c); err == nil && pkg == "net" &&
-			(fn == "ResolveTCPAddr" || fn == "ResolveUDPAddr") && len(e.Args) > 1 {
+			(fn == "ResolveTCPAddr" || fn == "ResolveUDPAddr" || fn == "ResolveIPAddr") && len(e.Args) > 1 {
 			for _, value := range addressValues(e.Args[1], c) {
 				if bindsToAllInterfaces(value.value, value.partial) {
 					return true
@@ -170,10 +170,10 @@ func ipExprIsUnspecified(expr ast.Expr, c *gosec.Context) bool {
 func isTypedAddrType(expr ast.Expr, c *gosec.Context) bool {
 	if tv, ok := c.Info.Types[expr]; ok && tv.Type != nil {
 		name := tv.Type.String()
-		return name == "net.TCPAddr" || name == "net.UDPAddr"
+		return name == "net.TCPAddr" || name == "net.UDPAddr" || name == "net.IPAddr"
 	}
 	sel, ok := ast.Unparen(expr).(*ast.SelectorExpr)
-	return ok && (sel.Sel.Name == "TCPAddr" || sel.Sel.Name == "UDPAddr")
+	return ok && (sel.Sel.Name == "TCPAddr" || sel.Sel.Name == "UDPAddr" || sel.Sel.Name == "IPAddr")
 }
 
 func isIPType(expr ast.Expr, c *gosec.Context) bool {
@@ -358,6 +358,6 @@ func NewBindsToAllNetworkInterfaces(id string, _ gosec.Config) (gosec.Rule, []as
 	rule.Add("net", "Listen").Add("net", "ListenPacket").Add("crypto/tls", "Listen")
 	rule.methodCalls.AddAll("*net.ListenConfig", "Listen", "ListenPacket")
 	rule.methodCalls.AddAll("net.ListenConfig", "Listen", "ListenPacket")
-	rule.typedAddrCalls.AddAll("net", "ListenTCP", "ListenUDP")
+	rule.typedAddrCalls.AddAll("net", "ListenTCP", "ListenUDP", "ListenIP")
 	return rule, []ast.Node{(*ast.CallExpr)(nil)}
 }
