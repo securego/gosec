@@ -614,24 +614,39 @@ func (s *sqlStrFormat) checkSprint(node *ast.CallExpr, ctx *gosec.Context) *issu
 	return nil
 }
 
+// formattingCall resolves dot imports by object identity instead of looking up a package alias.
+func (s *sqlStrFormat) formattingCall(n ast.Node, ctx *gosec.Context) *ast.CallExpr {
+	call, ok := n.(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	if id, ok := call.Fun.(*ast.Ident); ok && ctx.Info != nil {
+		fn, ok := ctx.Info.ObjectOf(id).(*types.Func)
+		if ok && fn.Pkg() != nil && s.fmtCalls.Contains(fn.Pkg().Path(), fn.Name()) {
+			return call
+		}
+		return nil
+	}
+	return s.fmtCalls.ContainsPkgCallExpr(call, ctx, false)
+}
+
 // checkFormatting checks if a formatting call builds a risky SQL query.
 func (s *sqlStrFormat) checkFormatting(n ast.Node, ctx *gosec.Context) *issue.Issue {
 	// argIndex changes the function argument which gets matched to the regex
 	argIndex := 0
 	// Code that does not compile can call fmt.Fprintf with too few arguments.
-	if node := s.fmtCalls.ContainsPkgCallExpr(n, ctx, false); node != nil && len(node.Args) > 0 {
+	if node := s.formattingCall(n, ctx); node != nil && len(node.Args) > 0 {
+		var name string
 		switch fn := node.Fun.(type) {
 		case *ast.SelectorExpr:
-			if fn.Sel.Name == "Sprint" || fn.Sel.Name == "Sprintln" {
-				return s.checkSprint(node, ctx)
-			}
+			name = fn.Sel.Name
 		case *ast.Ident:
-			if fn.Name == "Sprint" || fn.Name == "Sprintln" {
-				return s.checkSprint(node, ctx)
-			}
+			name = fn.Name
 		}
-		// if the function is fmt.Fprintf, search for SQL statement in Args[1] instead
-		if sel, ok := node.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Fprintf" {
+		switch name {
+		case "Sprint", "Sprintln":
+			return s.checkSprint(node, ctx)
+		case "Fprintf":
 			// if os.Stderr or os.Stdout is in Arg[0], mark as no issue
 			if arg, ok := node.Args[0].(*ast.SelectorExpr); ok {
 				if ident, ok := arg.X.(*ast.Ident); ok && s.noIssue.Contains(ident.Name, arg.Sel.Name) {

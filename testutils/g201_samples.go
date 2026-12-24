@@ -1059,6 +1059,24 @@ func main() {
 		Code: []string{`
 package main
 
+import "database/sql"
+
+func Sprint(query, _ string) string { return query }
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	var user string
+	query := Sprint("SELECT * FROM users", user)
+	db.Query(query)
+}
+`},
+		Errors: 0,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
 import (
 	"database/sql"
 	"fmt"
@@ -1085,13 +1103,14 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"os"
 )
 
-func userInput() string { return "x" }
+func userInput() string { return os.Args[1] }
 
 func main() {
 	db, _ := sql.Open("mysql", "user:pass@/dbname")
-	query := fmt.Sprint("SELECT * FROM users WHERE name = '", userInput, "'")
+	query := fmt.Sprint("SELECT * FROM users WHERE name = '", userInput(), "'")
 	db.Query(query)
 }
 `},
