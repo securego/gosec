@@ -1739,6 +1739,107 @@ func main() {
 }
 `}, 0, gosec.NewConfig()},
 
+	// The same AEAD kept in a struct field or passed to a helper.
+	{[]string{`package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"fmt"
+)
+
+type box struct {
+	aead cipher.AEAD
+}
+
+func newBox(key []byte) (*box, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, err
+	}
+	return &box{aead: aead}, nil
+}
+
+func (b *box) encrypt(plaintext []byte) []byte {
+	return b.aead.Seal(nil, nil, plaintext, nil)
+}
+
+func main() {
+	b, err := newBox(make([]byte, 32))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(b.encrypt([]byte("message")))
+}
+`}, 0, gosec.NewConfig()},
+
+	{[]string{`package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"fmt"
+)
+
+func seal(aead cipher.AEAD, plaintext []byte) []byte {
+	return aead.Seal(nil, nil, plaintext, nil)
+}
+
+func main() {
+	block, _ := aes.NewCipher(make([]byte, 32))
+	aead, _ := cipher.NewGCMWithRandomNonce(block)
+	fmt.Println(seal(aead, []byte("message")))
+}
+`}, 0, gosec.NewConfig()},
+
+	// A fixed nonce is still reported when the AEAD is in a struct field or a parameter.
+	{[]string{`package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"fmt"
+)
+
+type box struct {
+	aead cipher.AEAD
+}
+
+func (b *box) encrypt(plaintext []byte) []byte {
+	return b.aead.Seal(nil, []byte("ILoveMyNonce"), plaintext, nil)
+}
+
+func main() {
+	block, _ := aes.NewCipher(make([]byte, 32))
+	aead, _ := cipher.NewGCM(block)
+	b := &box{aead: aead}
+	fmt.Println(b.encrypt([]byte("message")))
+}
+`}, 1, gosec.NewConfig()},
+
+	{[]string{`package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"fmt"
+)
+
+func seal(aead cipher.AEAD, plaintext []byte) []byte {
+	return aead.Seal(nil, []byte("ILoveMyNonce"), plaintext, nil)
+}
+
+func main() {
+	block, _ := aes.NewCipher(make([]byte, 32))
+	aead, _ := cipher.NewGCM(block)
+	fmt.Println(seal(aead, []byte("message")))
+}
+`}, 1, gosec.NewConfig()},
+
 	// The AEAD may come from cipher.NewGCM, so the hardcoded nonce is still reported.
 	{[]string{`package main
 
