@@ -92,6 +92,9 @@ func runHardCodedNonce(pass *analysis.Pass) (any, error) {
 	args := state.getInitialArgs(tracked)
 	var issues []*issue.Issue
 	for _, argInfo := range args {
+		if isAEADSealWithNilNonce(argInfo) {
+			continue
+		}
 		state.Reset() // Clear visited map for each top-level arg
 		i, err := state.raiseIssue(argInfo.val, "", argInfo.instr)
 		if err != nil {
@@ -170,12 +173,34 @@ const (
 	randomNonceGCMFunc = "crypto/cipher.NewGCMWithRandomNonce"
 )
 
+// aeadSealCall returns instr as a call if it calls Seal on a cipher.AEAD.
+func aeadSealCall(instr ssa.Instruction) (*ssa.Call, bool) {
+	c, ok := instr.(*ssa.Call)
+	if !ok || !c.Call.IsInvoke() || c.Call.Method == nil || c.Call.Method.FullName() != aeadSealMethod {
+		return nil, false
+	}
+	return c, true
+}
+
+// isAEADSealWithNilNonce reports whether the nonce passed to AEAD.Seal is nil.
+// An AEAD that generates the nonce itself, such as the one from
+// cipher.NewGCMWithRandomNonce, requires that. An AEAD that needs a nonce
+// rejects it because of the length, so nothing is encrypted with a fixed nonce.
+func isAEADSealWithNilNonce(arg ssaValueAndInstr) bool {
+	nonce, ok := arg.val.(*ssa.Const)
+	if !ok || !nonce.IsNil() {
+		return false
+	}
+	_, ok = aeadSealCall(arg.instr)
+	return ok
+}
+
 // isRandomNonceAEADSeal reports whether instr is AEAD.Seal on an AEAD from
 // cipher.NewGCMWithRandomNonce. That AEAD generates the nonce itself and panics
 // on a non-empty one, so its nil nonce argument is not a hardcoded nonce.
 func (s *analysisState) isRandomNonceAEADSeal(instr ssa.Instruction) bool {
-	c, ok := instr.(*ssa.Call)
-	if !ok || !c.Call.IsInvoke() || c.Call.Method == nil || c.Call.Method.FullName() != aeadSealMethod {
+	c, ok := aeadSealCall(instr)
+	if !ok {
 		return false
 	}
 	found, safe := s.randomNonceAEADOrigins(c.Call.Value, make(map[ssa.Value]bool))
