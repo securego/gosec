@@ -79,10 +79,9 @@ func (r *filePermissions) isTooPermissive(callexpr *ast.CallExpr, c *gosec.Conte
 	if len(callexpr.Args) == 0 {
 		return false
 	}
-	modeArg := callexpr.Args[len(callexpr.Args)-1]
-	mode, ok := fileModeValue(modeArg, c)
+	mode, ok := fileModeValue(callexpr.Args[len(callexpr.Args)-1], c)
 	// The sticky bit grants no access, so it is left out of the comparison.
-	return ok && !modeIsSubset(mode&^int64(fs.ModeSticky), r.mode) || isOsPerm(modeArg)
+	return ok && !modeIsSubset(mode&^int64(fs.ModeSticky), r.mode)
 }
 
 // matchMethod matches calls to the given methods, identified by their full
@@ -113,6 +112,10 @@ func fileModeValue(expr ast.Expr, c *gosec.Context) (int64, bool) {
 		if value := localVarValue(ident, c); value != nil && !assignedAfterDecl(ident, c) {
 			return fileModeValue(value, c)
 		}
+	}
+	// Without type information, os.ModePerm is only known by its name.
+	if isOsPerm(expr) {
+		return int64(fs.ModePerm), true
 	}
 	mode, err := gosec.GetInt(expr)
 	return mode, err == nil
