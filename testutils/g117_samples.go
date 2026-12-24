@@ -986,4 +986,151 @@ func main() {
 	_, _ = jsonv2.Marshal(Credentials{})
 }
 `}, 0, gosec.NewConfig()},
+
+	// Positive: nested struct field
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Username string; Password string }
+type Config struct { Credentials Credentials }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: nested struct pointer field
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string }
+type Config struct { Credentials *Credentials }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: deeply nested struct field
+	{[]string{`
+package main
+import "encoding/json"
+type Inner struct { APIKey string }
+type Middle struct { Inner Inner }
+type Config struct { Middle Middle }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: embedded struct
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string }
+type Config struct { Credentials }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: embedded struct pointer
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string }
+type Config struct { *Credentials }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: embedded unexported struct with exported secret field
+	{[]string{`
+package main
+import "encoding/json"
+type credentials struct { Password string }
+type Config struct { credentials }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: slice of nested structs field
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string }
+type Config struct { Accounts []Credentials }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: map of nested structs field
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string }
+type Config struct { Accounts map[string]Credentials }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: nested field through type alias
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string }
+type CredentialsAlias = Credentials
+type Config struct { Credentials CredentialsAlias }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: marshaled value through type alias
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string }
+type Config struct { Credentials Credentials }
+type ConfigAlias = Config
+func main() { _, _ = json.Marshal(ConfigAlias{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Positive: nested struct field in YAML
+	{[]string{`
+package main
+import "go.yaml.in/yaml/v3"
+type Credentials struct { Password string }
+type Config struct { Credentials Credentials }
+func main() { _, _ = yaml.Marshal(Config{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Negative: nested secret field omitted with json dash
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string ` + "`json:\"-\"`" + ` }
+type Config struct { Credentials Credentials }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 0, gosec.NewConfig()},
+
+	// Negative: nested struct omitted with json dash
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string }
+type Config struct { Credentials Credentials ` + "`json:\"-\"`" + ` }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 0, gosec.NewConfig()},
+
+	// Negative: nested type with custom MarshalJSON
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Username string; Password string }
+func (c Credentials) MarshalJSON() ([]byte, error) { return json.Marshal(struct{ Username string }{Username: c.Username}) }
+type Config struct { Credentials Credentials }
+func main() { _, _ = json.Marshal(Config{}) }
+`}, 0, gosec.NewConfig()},
+
+	// Positive: self-referential struct with nested secret
+	{[]string{`
+package main
+import "encoding/json"
+type Credentials struct { Password string }
+type Node struct { Next *Node; Credentials Credentials }
+func main() { _, _ = json.Marshal(Node{}) }
+`}, 1, gosec.NewConfig()},
+
+	// Negative: self-referential struct without secret terminates
+	{[]string{`
+package main
+import "encoding/json"
+type Node struct { Next *Node; Name string }
+func main() { _, _ = json.Marshal(Node{}) }
+`}, 0, gosec.NewConfig()},
 }

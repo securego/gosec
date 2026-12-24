@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/securego/gosec/v2"
 	"github.com/securego/gosec/v2/issue"
@@ -17,7 +16,6 @@ import (
 type secretSerialization struct {
 	issue.MetaData
 	pattern *regexp.Regexp
-	cache   sync.Map
 }
 
 type formatSpec struct {
@@ -39,11 +37,6 @@ type methodSink struct {
 	pkgPath  string
 	typeName string
 	method   string
-}
-
-type typeAnalysisCacheKey struct {
-	typ    types.Type
-	tagKey string
 }
 
 type sensitiveFieldMatch struct {
@@ -135,7 +128,7 @@ func (r *secretSerialization) Match(n ast.Node, ctx *gosec.Context) (*issue.Issu
 		return nil, nil
 	}
 
-	match := r.findSensitiveFieldForType(typ, format.tagKey)
+	match := r.findSensitiveFieldForType(typ, format)
 	if !match.found {
 		return nil, nil
 	}
@@ -233,6 +226,8 @@ func elementNamedType(typ types.Type) *types.Named {
 		return elementNamedType(t.Elem())
 	case *types.Map:
 		return elementNamedType(t.Elem())
+	case *types.Alias:
+		return elementNamedType(t.Rhs())
 	}
 	return nil
 }
@@ -455,78 +450,115 @@ func packagePathMatches(actual, expected string) bool {
 	return false
 }
 
-func (r *secretSerialization) findSensitiveFieldForType(typ types.Type, tagKey string) sensitiveFieldMatch {
-	return r.findSensitiveFieldForTypeWithVisited(typ, tagKey, make(map[types.Type]struct{}))
+// findSensitiveFieldForType reports the first secret-like field that
+// would be serialized for typ, recursing into nested and embedded
+// structs so that e.g. Config{Credentials Credentials} is flagged for
+// Credentials.Password and not only for top-level fields.
+func (r *secretSerialization) findSensitiveFieldForType(typ types.Type, format formatSpec) sensitiveFieldMatch {
+	return r.findSensitiveField(typ, format, make(map[types.Type]struct{}), "", "")
 }
 
-func (r *secretSerialization) findSensitiveFieldForTypeWithVisited(typ types.Type, tagKey string, visited map[types.Type]struct{}) sensitiveFieldMatch {
+func (r *secretSerialization) findSensitiveField(typ types.Type, format formatSpec, visiting map[types.Type]struct{}, fieldPath, keyPath string) sensitiveFieldMatch {
 	if typ == nil {
 		return sensitiveFieldMatch{}
 	}
-
-	cacheKey := typeAnalysisCacheKey{typ: typ, tagKey: tagKey}
-	if cached, ok := r.cache.Load(cacheKey); ok {
-		return cached.(sensitiveFieldMatch)
-	}
-
-	if _, seen := visited[typ]; seen {
-		return sensitiveFieldMatch{}
-	}
-	visited[typ] = struct{}{}
-
-	var match sensitiveFieldMatch
-
-	switch t := typ.(type) {
-	case *types.Named:
-		match = r.findSensitiveFieldForTypeWithVisited(t.Underlying(), tagKey, visited)
-	case *types.Pointer:
-		match = r.findSensitiveFieldForTypeWithVisited(t.Elem(), tagKey, visited)
-	case *types.Struct:
-		match = r.findSensitiveSerializedField(t, tagKey)
-	case *types.Slice:
-		match = r.findSensitiveFieldForTypeWithVisited(t.Elem(), tagKey, visited)
-	case *types.Array:
-		match = r.findSensitiveFieldForTypeWithVisited(t.Elem(), tagKey, visited)
-	case *types.Map:
-		match = r.findSensitiveFieldForTypeWithVisited(t.Elem(), tagKey, visited)
-	case *types.Interface:
-		for i := 0; i < t.NumEmbeddeds(); i++ {
-			match = r.findSensitiveFieldForTypeWithVisited(t.EmbeddedType(i), tagKey, visited)
-			if match.found {
-				break
-			}
+	// A nested type with a custom marshaler for this format controls
+	// its own output (e.g. redacting the secret), so do not look inside
+	// it. encoding/json also honours encoding.TextMarshaler.
+	switch typ.(type) {
+	case *types.Named, *types.Alias:
+		if typeImplementsMarshaler(typ, format.marshalerMethod) || typeImplementsMarshaler(typ, format.extraMarshalerMethod) {
+			return sensitiveFieldMatch{}
+		}
+		if format.tagKey == "json" && typeImplementsMarshaler(typ, "MarshalText") {
+			return sensitiveFieldMatch{}
 		}
 	}
-
-	r.cache.Store(cacheKey, match)
-	return match
+	// Guard against self-referential types (type Node struct { Next *Node }).
+	// Entries are removed on return so the same type appearing in sibling
+	// fields is still examined for each of them.
+	if _, seen := visiting[typ]; seen {
+		return sensitiveFieldMatch{}
+	}
+	visiting[typ] = struct{}{}
+	defer delete(visiting, typ)
+	switch t := typ.(type) {
+	case *types.Named:
+		return r.findSensitiveField(t.Underlying(), format, visiting, fieldPath, keyPath)
+	case *types.Alias:
+		return r.findSensitiveField(t.Rhs(), format, visiting, fieldPath, keyPath)
+	case *types.Pointer:
+		return r.findSensitiveField(t.Elem(), format, visiting, fieldPath, keyPath)
+	case *types.Slice:
+		return r.findSensitiveField(t.Elem(), format, visiting, fieldPath, keyPath)
+	case *types.Array:
+		return r.findSensitiveField(t.Elem(), format, visiting, fieldPath, keyPath)
+	case *types.Map:
+		if match := r.findSensitiveField(t.Key(), format, visiting, fieldPath, keyPath); match.found {
+			return match
+		}
+		return r.findSensitiveField(t.Elem(), format, visiting, fieldPath, keyPath)
+	case *types.Interface:
+		for i := 0; i < t.NumEmbeddeds(); i++ {
+			if match := r.findSensitiveField(t.EmbeddedType(i), format, visiting, fieldPath, keyPath); match.found {
+				return match
+			}
+		}
+	case *types.Struct:
+		return r.findSensitiveSerializedField(t, format, visiting, fieldPath, keyPath)
+	}
+	return sensitiveFieldMatch{}
 }
 
-func (r *secretSerialization) findSensitiveSerializedField(st *types.Struct, tagKey string) sensitiveFieldMatch {
+func joinFieldPath(prefix, name string) string {
+	if prefix == "" {
+		return name
+	}
+	return prefix + "." + name
+}
+
+func hasExplicitTagName(tag, tagKey string) bool {
+	value := reflect.StructTag(tag).Get(tagKey)
+	if value == "" || value == "-" {
+		return false
+	}
+	return strings.Split(value, ",")[0] != ""
+}
+
+func (r *secretSerialization) findSensitiveSerializedField(st *types.Struct, format formatSpec, visiting map[types.Type]struct{}, fieldPath, keyPath string) sensitiveFieldMatch {
 	if st == nil {
 		return sensitiveFieldMatch{}
 	}
-
 	for i := 0; i < st.NumFields(); i++ {
 		field := st.Field(i)
-		if field == nil || !field.Exported() || field.Name() == "_" {
+		if field == nil || field.Name() == "_" {
 			continue
 		}
-
-		if !isSecretCandidateType(field.Type()) {
+		// Unexported fields are not serialized, except that the exported
+		// fields of an embedded unexported struct type are promoted.
+		if !field.Exported() && !field.Embedded() {
 			continue
 		}
-
-		effectiveKey, omitted := serializedNameFromTag(field.Name(), st.Tag(i), tagKey)
+		effectiveKey, omitted := serializedNameFromTag(field.Name(), st.Tag(i), format.tagKey)
 		if omitted {
+			// e.g. json:"-" on a nested struct hides its whole subtree.
 			continue
 		}
-
-		if gosec.RegexMatchWithCache(r.pattern, field.Name()) || gosec.RegexMatchWithCache(r.pattern, effectiveKey) {
-			return sensitiveFieldMatch{fieldName: field.Name(), serializedKey: effectiveKey, found: true}
+		childFieldPath := joinFieldPath(fieldPath, field.Name())
+		childKeyPath := joinFieldPath(keyPath, effectiveKey)
+		if field.Embedded() && !hasExplicitTagName(st.Tag(i), format.tagKey) {
+			// Embedded fields are promoted: their keys are not nested
+			// under the embedded type name in the serialized output.
+			childKeyPath = keyPath
+		}
+		if field.Exported() && isSecretCandidateType(field.Type()) &&
+			(gosec.RegexMatchWithCache(r.pattern, field.Name()) || gosec.RegexMatchWithCache(r.pattern, effectiveKey)) {
+			return sensitiveFieldMatch{fieldName: childFieldPath, serializedKey: childKeyPath, found: true}
+		}
+		if match := r.findSensitiveField(field.Type(), format, visiting, childFieldPath, childKeyPath); match.found {
+			return match
 		}
 	}
-
 	return sensitiveFieldMatch{}
 }
 
@@ -534,9 +566,13 @@ func isSecretCandidateType(typ types.Type) bool {
 	switch t := typ.(type) {
 	case *types.Named:
 		return isSecretCandidateType(t.Underlying())
+	case *types.Alias:
+		return isSecretCandidateType(t.Rhs())
 	case *types.Basic:
 		return t.Kind() == types.String
 	case *types.Pointer:
+		return isSecretCandidateType(t.Elem())
+	case *types.Map:
 		return isSecretCandidateType(t.Elem())
 	case *types.Slice:
 		if elemBasic, ok := t.Elem().(*types.Basic); ok && elemBasic.Kind() == types.Uint8 {
@@ -549,7 +585,6 @@ func isSecretCandidateType(typ types.Type) bool {
 		}
 		return isSecretCandidateType(t.Elem())
 	}
-
 	return false
 }
 
