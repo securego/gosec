@@ -4,6 +4,70 @@ import "github.com/securego/gosec/v2"
 
 // SampleCodeG704 - SSRF via taint analysis
 var SampleCodeG704 = []CodeSample{
+	// Tainted URL passed to (*http.Client).PostForm must fire.
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"net/url"
+)
+
+func handler(r *http.Request) {
+	target := r.URL.Query().Get("url")
+	client := &http.Client{}
+	_, _ = client.PostForm(target, url.Values{})
+}
+`}, 1, gosec.NewConfig()},
+	// Tainted address passed to (*net.Dialer).Dial must fire.
+	{[]string{`
+package main
+
+import (
+	"net"
+	"net/http"
+)
+
+func handler(r *http.Request) {
+	addr := r.URL.Query().Get("addr")
+	d := &net.Dialer{}
+	_, _ = d.Dial("tcp", addr)
+}
+`}, 1, gosec.NewConfig()},
+	// Tainted address passed to (*net.Dialer).DialContext must fire.
+	{[]string{`
+package main
+
+import (
+	"net"
+	"net/http"
+)
+
+func handler(r *http.Request) {
+	addr := r.URL.Query().Get("addr")
+	d := &net.Dialer{}
+	_, _ = d.DialContext(r.Context(), "tcp", addr)
+}
+`}, 1, gosec.NewConfig()},
+	// Constant URL/address must NOT trigger G704.
+	{[]string{`
+package main
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/url"
+)
+
+func safe() {
+	client := &http.Client{}
+	_, _ = client.PostForm("https://api.example.com/data", url.Values{})
+	d := &net.Dialer{}
+	_, _ = d.Dial("tcp", "api.example.com:443")
+	_, _ = d.DialContext(context.Background(), "tcp", "api.example.com:443")
+}
+`}, 0, gosec.NewConfig()},
 	{[]string{`
 package main
 
