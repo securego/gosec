@@ -614,4 +614,36 @@ func main() {
 	net.Listen("tcp", addr)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// Bind to all interfaces with net.ListenIP
+package main
+
+import "net"
+
+func main() {
+	net.ListenIP("ip4:icmp", nil)
+	net.ListenIP("ip4:icmp", &net.IPAddr{})
+	net.ListenIP("ip4:icmp", &net.IPAddr{IP: net.IPv4zero})
+	net.ListenIP("ip6:ipv6-icmp", &net.IPAddr{IP: net.ParseIP("::"), Zone: "eth0"})
+	addr, _ := net.ResolveIPAddr("ip4", "0.0.0.0")
+	net.ListenIP("ip4:icmp", addr)
+}
+`}, 5, gosec.NewConfig()},
+	{[]string{`
+// net.ListenIP with a specific or an unknown address (no issue)
+package main
+
+import (
+	"net"
+	"os"
+)
+
+func main() {
+	net.ListenIP("ip4:icmp", &net.IPAddr{IP: net.ParseIP("127.0.0.1")})
+	addr, _ := net.ResolveIPAddr("ip4", "127.0.0.1")
+	net.ListenIP("ip4:icmp", addr)
+	addr, _ = net.ResolveIPAddr("ip4", os.Getenv("HOST"))
+	net.ListenIP("ip4:icmp", addr)
+}
+`}, 0, gosec.NewConfig()},
 }
