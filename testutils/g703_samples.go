@@ -242,4 +242,61 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "static/index.html")
 }
 `}, 0, gosec.NewConfig()},
+	// True positive: os.Truncate with a user-controlled path
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"os"
+)
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	name := r.FormValue("name")
+	_ = os.Truncate(name, 0)
+}
+`}, 1, gosec.NewConfig()},
+	// True positive: os.Link with a user-controlled path
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"os"
+)
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	name := r.FormValue("name")
+	_ = os.Link("data/file", name)
+}
+`}, 1, gosec.NewConfig()},
+	// True positive: os.Symlink with a user-controlled path
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"os"
+)
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	name := r.FormValue("name")
+	_ = os.Symlink("data/file", name)
+}
+`}, 1, gosec.NewConfig()},
+	// True negative: constant paths
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"os"
+)
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	_ = os.Truncate("data/file", 0)
+	_ = os.Link("data/file", "data/hard")
+	_ = os.Symlink("data/file", "data/soft")
+}
+`}, 0, gosec.NewConfig()},
 }
