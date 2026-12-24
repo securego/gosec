@@ -1038,6 +1038,25 @@ func main() {
 	},
 	{
 		Code: []string{`
+// Sprint is local even though Println comes from the dot import.
+package example
+
+import (
+	"database/sql"
+	. "fmt"
+)
+
+func find(db *sql.DB, user string) {
+	Sprint := func(query, _ string) string { return query }
+	rows, err := db.Query(Sprint("SELECT * FROM users", user))
+	Println(rows, err)
+}
+`},
+		Errors: 0,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
 package main
 
 import (
