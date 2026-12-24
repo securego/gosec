@@ -496,9 +496,13 @@ func (s *sqlStrFormat) checkQuery(call *ast.CallExpr, ctx *gosec.Context) (*issu
 		return nil, nil
 	}
 
-	// Find the defining declaration (query := fmt.Sprintf(...) or var query = fmt.Sprintf(...))
+	// Check the defining declaration (query := fmt.Sprintf(...) or var query = fmt.Sprintf(...))
+	// and the later assignments (query = fmt.Sprintf(...)).
 	var foundIssue *issue.Issue
 	ast.Inspect(declFile, func(n ast.Node) bool {
+		if foundIssue != nil {
+			return false
+		}
 		switch d := n.(type) {
 		case *ast.ValueSpec:
 			for i, name := range d.Names {
@@ -520,13 +524,16 @@ func (s *sqlStrFormat) checkQuery(call *ast.CallExpr, ctx *gosec.Context) (*issu
 				}
 			}
 		case *ast.AssignStmt:
-			if d.Tok != token.DEFINE {
+			if d.Tok != token.DEFINE && d.Tok != token.ASSIGN {
 				return true
 			}
-			// Find the LHS identifier that defines this variable
+			// A local variable set after the call does not change the query it runs.
+			if !isPkgLevel && d.Pos() > call.Pos() {
+				return true
+			}
+			// Find the LHS identifier that sets this variable
 			for i, lhs := range d.Lhs {
-				if defIdent, ok := lhs.(*ast.Ident); ok &&
-					defIdent.Pos() == v.Pos() && ctx.Info.ObjectOf(defIdent) == v {
+				if ident, ok := lhs.(*ast.Ident); ok && ctx.Info.ObjectOf(ident) == v {
 					values := d.Rhs
 					if len(d.Rhs) == len(d.Lhs) {
 						values = d.Rhs[i : i+1]
@@ -540,7 +547,7 @@ func (s *sqlStrFormat) checkQuery(call *ast.CallExpr, ctx *gosec.Context) (*issu
 							return false // Stop entire inspection
 						}
 					}
-					return false // Declaration found and processed
+					return false // Assignment found and processed
 				}
 			}
 		}
