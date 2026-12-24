@@ -519,6 +519,19 @@ var _ = Describe("computeExitCode", func() {
 		Expect(exitCode).To(Equal(exitSuccess))
 	})
 
+	DescribeTable("with issues ignored by #nosec",
+		func(showIgnored bool, issues []*issue.Issue, expected int) {
+			origShowIgnored := *flagShowIgnored
+			defer func() { *flagShowIgnored = origShowIgnored }()
+			*flagShowIgnored = showIgnored
+			exitCode := computeExitCode(issues, map[string][]gosec.Error{}, false)
+			Expect(exitCode).To(Equal(expected))
+		},
+		Entry("should not count them with -show-ignored", true, []*issue.Issue{{NoSec: true}}, exitSuccess),
+		Entry("should count the other issues with -show-ignored", true, []*issue.Issue{{NoSec: true}, {}}, exitFailure),
+		Entry("should count them without -show-ignored", false, []*issue.Issue{{NoSec: true}}, exitFailure),
+	)
+
 	It("should count non-suppressed issues", func() {
 		issues := []*issue.Issue{
 			{
