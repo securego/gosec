@@ -4,6 +4,112 @@ import "github.com/securego/gosec/v2"
 
 // SampleCodeG201 - SQL injection via format string
 var SampleCodeG201 = []CodeSample{
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	var query string
+	if len(os.Args) > 1 {
+		query = fmt.Sprintf("SELECT * FROM users WHERE name = '%s'", os.Args[1])
+	}
+	db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	query := "SELECT * FROM users"
+	if len(os.Args) > 1 {
+		query = fmt.Sprintf("SELECT * FROM users WHERE name = '%s'", os.Args[1])
+	}
+	db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+var query string
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	query = fmt.Sprintf("SELECT * FROM users WHERE name = '%s'", os.Args[1])
+	db.Query(query)
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	var query string
+	query = fmt.Sprintf("SELECT * FROM users LIMIT %d", len(os.Args))
+	db.Query(query)
+}
+`},
+		Errors: 0,
+		Config: gosec.NewConfig(),
+	},
+	{
+		Code: []string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+)
+
+func main() {
+	db, _ := sql.Open("mysql", "user:pass@/dbname")
+	query := "SELECT * FROM users"
+	db.Query(query)
+	query = fmt.Sprintf("SELECT * FROM users WHERE name = '%s'", os.Args[1])
+	fmt.Println(query)
+}
+`},
+		Errors: 0,
+		Config: gosec.NewConfig(),
+	},
 	{[]string{`
 // Format string without proper quoting
 package main
