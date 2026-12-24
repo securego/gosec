@@ -14,6 +14,7 @@ import (
 	"github.com/securego/gosec/v2/cwe"
 	"github.com/securego/gosec/v2/issue"
 	"github.com/securego/gosec/v2/report/junit"
+	"github.com/securego/gosec/v2/report/sarif"
 	"github.com/securego/gosec/v2/report/sonar"
 )
 
@@ -554,6 +555,67 @@ var _ = Describe("Formatter", func() {
 
 				Expect(result).To(ContainSubstring(expectedCweID))
 			}
+		})
+	})
+
+	Context("when two findings share a rule ID", func() {
+		suppression := issue.SuppressionInfo{Kind: "inSource", Justification: "test fixture"}
+
+		render := func(format string) []byte {
+			GinkgoHelper()
+			first := createIssue("G101", issue.GetCweByRule("G101"))
+			second := first
+			second.Line = "2"
+			second.Code = "2: testcode"
+			second.Suppressions = []issue.SuppressionInfo{suppression}
+
+			data := gosec.NewReportInfo([]*issue.Issue{&first, &second}, &gosec.Metrics{}, nil)
+			var buf bytes.Buffer
+			Expect(CreateReport(&buf, format, false, nil, data)).To(Succeed())
+			return buf.Bytes()
+		}
+
+		It("keeps the suppression on the correct line in JSON", func() {
+			var report struct {
+				Issues []struct {
+					Line         string
+					Suppressions []issue.SuppressionInfo
+				}
+			}
+			Expect(json.Unmarshal(render("json"), &report)).To(Succeed())
+			Expect(report.Issues).To(HaveLen(2))
+
+			byLine := make(map[string][]issue.SuppressionInfo)
+			for _, finding := range report.Issues {
+				byLine[finding.Line] = finding.Suppressions
+			}
+			Expect(byLine).To(HaveKeyWithValue("1", BeEmpty()))
+			Expect(byLine).To(HaveKeyWithValue("2", ConsistOf(suppression)))
+		})
+
+		It("keeps the suppression on the correct line in SARIF", func() {
+			var report sarif.Report
+			Expect(json.Unmarshal(render("sarif"), &report)).To(Succeed())
+			Expect(report.Runs).To(HaveLen(1))
+			run := report.Runs[0]
+			Expect(run).NotTo(BeNil())
+			Expect(run.Results).To(HaveLen(2))
+
+			byLine := make(map[int][]*sarif.Suppression)
+			for _, result := range run.Results {
+				Expect(result).NotTo(BeNil())
+				Expect(result.Locations).To(HaveLen(1))
+				loc := result.Locations[0]
+				Expect(loc).NotTo(BeNil())
+				Expect(loc.PhysicalLocation).NotTo(BeNil())
+				Expect(loc.PhysicalLocation.Region).NotTo(BeNil())
+				byLine[loc.PhysicalLocation.Region.StartLine] = result.Suppressions
+			}
+			Expect(byLine).To(HaveKeyWithValue(1, BeEmpty()))
+			Expect(byLine).To(HaveKeyWithValue(2, ConsistOf(&sarif.Suppression{
+				Kind:          suppression.Kind,
+				Justification: suppression.Justification,
+			})))
 		})
 	})
 
