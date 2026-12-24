@@ -60,14 +60,37 @@ func OpenRedirect() taint.Config {
 	}
 }
 
+// redirectBodies caches SSA rebuilt from the source of imported packages.
+var redirectBodies redirectHelperBodies
+
+// redirectPrefixContext carries the active call when a helper's return value is
+// being examined, so a returned parameter can be resolved to the argument
+// passed at that call site.
+type redirectPrefixContext struct {
+	call  *ssa.Call
+	fn    *ssa.Function
+	outer *redirectPrefixContext
+}
+
 // isLocalRedirect proves a fixed root-relative prefix on every possible value.
 // It does not mark the untrusted suffix as safe for any other sink.
 func isLocalRedirect(value ssa.Value) bool {
-	return hasLocalRedirectPrefix(value, make(map[ssa.Value]bool), 0)
+	return hasLocalRedirectPrefix(value, nil, make(map[ssa.Value]bool), 0)
 }
 
-func hasLocalRedirectPrefix(value ssa.Value, known map[ssa.Value]bool, depth int) (safe bool) {
+func hasLocalRedirectPrefix(value ssa.Value, ctx *redirectPrefixContext, known map[ssa.Value]bool, depth int) (safe bool) {
 	if value == nil || depth >= 64 {
+		return false
+	}
+	if param, ok := value.(*ssa.Parameter); ok && ctx != nil {
+		for i, p := range ctx.fn.Params {
+			if p == param {
+				if i < len(ctx.call.Call.Args) {
+					return hasLocalRedirectPrefix(ctx.call.Call.Args[i], ctx.outer, known, depth+1)
+				}
+				return false
+			}
+		}
 		return false
 	}
 	if safe, seen := known[value]; seen {
@@ -90,22 +113,68 @@ func hasLocalRedirectPrefix(value ssa.Value, known map[ssa.Value]bool, depth int
 		return len(prefix) >= 2 && prefix[0] == '/' && prefix[1] != '/' &&
 			prefix[1] != '\\' && prefix[1] > ' ' && prefix[1] != 0x7f
 	case *ssa.BinOp:
-		return value.Op == token.ADD && hasLocalRedirectPrefix(value.X, known, depth+1)
+		return value.Op == token.ADD && hasLocalRedirectPrefix(value.X, ctx, known, depth+1)
 	case *ssa.ChangeType:
-		return hasLocalRedirectPrefix(value.X, known, depth+1)
+		return hasLocalRedirectPrefix(value.X, ctx, known, depth+1)
+	case *ssa.Convert:
+		return hasLocalRedirectPrefix(value.X, ctx, known, depth+1)
 	case *ssa.Phi:
 		if len(value.Edges) == 0 {
 			return false
 		}
 		for _, edge := range value.Edges {
-			if !hasLocalRedirectPrefix(edge, known, depth+1) {
+			if !hasLocalRedirectPrefix(edge, ctx, known, depth+1) {
 				return false
 			}
 		}
 		return true
+	case *ssa.Call:
+		return callResultHasLocalRedirectPrefix(value, 0, ctx, depth+1)
+	case *ssa.Extract:
+		if call, ok := value.Tuple.(*ssa.Call); ok {
+			return callResultHasLocalRedirectPrefix(call, value.Index, ctx, depth+1)
+		}
+		return false
 	default:
 		return false
 	}
+}
+
+// callResultHasLocalRedirectPrefix checks that every value the callee can
+// return for result index has a fixed root-relative prefix. Helper bodies are
+// inspected in the same package directly and, for imported packages, from
+// source rebuilt on demand, so the verdict does not depend on the package
+// boundary. Results are not memoized because a returned parameter depends on
+// the arguments of this particular call.
+func callResultHasLocalRedirectPrefix(call *ssa.Call, index int, ctx *redirectPrefixContext, depth int) bool {
+	if call.Call.IsInvoke() {
+		return false
+	}
+	callee := redirectBodies.functionWithBody(call.Call.StaticCallee())
+	if callee == nil || len(callee.Blocks) == 0 {
+		return false
+	}
+	inner := &redirectPrefixContext{call: call, fn: callee, outer: ctx}
+	// Arguments belong to the caller's SSA, parameters to the callee's; keep
+	// memoization separate per function body.
+	known := make(map[ssa.Value]bool)
+	sawReturn := false
+	for _, block := range callee.Blocks {
+		for _, instr := range block.Instrs {
+			ret, ok := instr.(*ssa.Return)
+			if !ok {
+				continue
+			}
+			if index >= len(ret.Results) {
+				return false
+			}
+			sawReturn = true
+			if !hasLocalRedirectPrefix(ret.Results[index], inner, known, depth+1) {
+				return false
+			}
+		}
+	}
+	return sawReturn
 }
 
 // newOpenRedirectAnalyzer creates an analyzer for detecting open-redirect
