@@ -46,6 +46,16 @@ func LogInjection() taint.Config {
 			{Package: "log", Method: "Panic"},
 			{Package: "log", Method: "Panicf"},
 			{Package: "log", Method: "Panicln"},
+			// Methods of *log.Logger. The receiver is argument 0 and is not checked.
+			{Package: "log", Receiver: "Logger", Method: "Print", Pointer: true, CheckArgs: []int{1}},
+			{Package: "log", Receiver: "Logger", Method: "Printf", Pointer: true, CheckArgs: []int{1, 2}},
+			{Package: "log", Receiver: "Logger", Method: "Println", Pointer: true, CheckArgs: []int{1}},
+			{Package: "log", Receiver: "Logger", Method: "Fatal", Pointer: true, CheckArgs: []int{1}},
+			{Package: "log", Receiver: "Logger", Method: "Fatalf", Pointer: true, CheckArgs: []int{1, 2}},
+			{Package: "log", Receiver: "Logger", Method: "Fatalln", Pointer: true, CheckArgs: []int{1}},
+			{Package: "log", Receiver: "Logger", Method: "Panic", Pointer: true, CheckArgs: []int{1}},
+			{Package: "log", Receiver: "Logger", Method: "Panicf", Pointer: true, CheckArgs: []int{1, 2}},
+			{Package: "log", Receiver: "Logger", Method: "Panicln", Pointer: true, CheckArgs: []int{1}},
 			// log/slog structured logging functions have the signature:
 			//   func Warn(msg string, args ...any)
 			// The variadic `args` are key-value attribute pairs whose values are

@@ -302,4 +302,70 @@ func handler(r *http.Request) {
 	log.Printf("Processing ID: %d", num)
 }
 `}, 0, gosec.NewConfig()},
+	// Test: methods of *log.Logger
+	{[]string{`
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+)
+
+var logger = log.New(os.Stderr, "app ", log.LstdFlags)
+
+func handler(r *http.Request) {
+	logger.Print("path " + r.URL.Path)
+	logger.Printf("user: %s", r.FormValue("user"))
+	logger.Println("agent", r.UserAgent())
+}
+`}, 3, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"log"
+	"net/http"
+)
+
+type server struct {
+	errorLog *log.Logger
+}
+
+func (s *server) handler(w http.ResponseWriter, r *http.Request) {
+	s.errorLog.Panicf(r.FormValue("format"))
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+)
+
+var logger = log.New(os.Stderr, "app ", log.LstdFlags)
+
+func handler(r *http.Request) {
+	// Safe - constant message and quoted input
+	logger.Println("request received")
+	logger.Printf("user: %s", strconv.Quote(r.FormValue("user")))
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"log"
+	"net/http"
+)
+
+func handler(r *http.Request) {
+	// Safe - the logger comes from the request, the message does not
+	logger := r.Context().Value("logger").(*log.Logger)
+	logger.Println("request received")
+}
+`}, 0, gosec.NewConfig()},
 }
