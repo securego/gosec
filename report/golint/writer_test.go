@@ -44,9 +44,9 @@ var _ = Describe("Golint Writer", func() {
 			Expect(err).ShouldNot(HaveOccurred())
 
 			result := buf.String()
-			// Expected format: /tmp/main.go:11:14: [CWE-310] RSA keys should be at least 2048 bits (Rule:G403, Severity:MEDIUM, Confidence:HIGH)
+			// Expected format: /tmp/main.go:11:14: [CWE-326] RSA keys should be at least 2048 bits (Rule:G403, Severity:MEDIUM, Confidence:HIGH)
 			Expect(result).To(ContainSubstring("/home/src/project/test.go:11:14:"))
-			Expect(result).To(ContainSubstring("[CWE-310]"))
+			Expect(result).To(ContainSubstring("[CWE-326]"))
 			Expect(result).To(ContainSubstring("RSA keys should be at least 2048 bits"))
 			Expect(result).To(ContainSubstring("(Rule:G403"))
 			Expect(result).To(ContainSubstring("Severity:MEDIUM"))
