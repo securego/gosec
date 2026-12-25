@@ -29,7 +29,7 @@ import (
 // controls which types get instantiated, leading to denial-of-service or
 // potential RCE (CVE-2024-34156).
 //
-// gopkg.in/yaml.v2's Unmarshal into interface{} can instantiate arbitrary Go
+// The yaml packages' Unmarshal into interface{} can instantiate arbitrary Go
 // types via YAML tags. encoding/xml is susceptible to deeply-nested structure
 // DoS and external entity expansion.
 func UnsafeDeserialization() taint.Config {
@@ -53,10 +53,21 @@ func UnsafeDeserialization() taint.Config {
 			// the decoder will process attacker-controlled data.
 			{Package: "encoding/gob", Method: "NewDecoder", CheckArgs: []int{0}},
 
-			// gopkg.in/yaml.v2 — Unmarshal([]byte, interface{}) can instantiate arbitrary types
+			// yaml — Unmarshal([]byte, interface{}) can instantiate arbitrary
+			// types. The same entry points exist under every maintained import
+			// path of the library, so all of them are listed; checking only
+			// gopkg.in/yaml.v2 missed the v3/v4 packages most code imports
+			// today. NewDecoder takes an io.Reader (arg 0).
 			{Package: "gopkg.in/yaml.v2", Method: "Unmarshal", CheckArgs: []int{0}},
-			// yaml.NewDecoder takes an io.Reader (arg 0)
+			{Package: "gopkg.in/yaml.v2", Method: "UnmarshalStrict", CheckArgs: []int{0}},
 			{Package: "gopkg.in/yaml.v2", Method: "NewDecoder", CheckArgs: []int{0}},
+			{Package: "gopkg.in/yaml.v3", Method: "Unmarshal", CheckArgs: []int{0}},
+			{Package: "gopkg.in/yaml.v3", Method: "NewDecoder", CheckArgs: []int{0}},
+			{Package: "go.yaml.in/yaml/v3", Method: "Unmarshal", CheckArgs: []int{0}},
+			{Package: "go.yaml.in/yaml/v3", Method: "NewDecoder", CheckArgs: []int{0}},
+			{Package: "go.yaml.in/yaml/v4", Method: "Unmarshal", CheckArgs: []int{0}},
+			{Package: "go.yaml.in/yaml/v4", Method: "Load", CheckArgs: []int{0}},
+			{Package: "go.yaml.in/yaml/v4", Method: "NewDecoder", CheckArgs: []int{0}},
 
 			// encoding/xml — deeply-nested structure DoS, entity expansion
 			{Package: "encoding/xml", Method: "NewDecoder", CheckArgs: []int{0}},

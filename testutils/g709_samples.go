@@ -133,4 +133,103 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		Errors: 0,
 		Config: gosec.NewConfig(),
 	},
+
+	// Positive: go.yaml.in/yaml/v3 Unmarshal with tainted bytes
+	{
+		Code: []string{`
+package main
+
+import (
+	"net/http"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type Config struct {
+	Key   string
+	Value string
+}
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	data := r.FormValue("payload")
+	var cfg Config
+	yaml.Unmarshal([]byte(data), &cfg)
+	_ = cfg
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	// Positive: go.yaml.in/yaml/v3 NewDecoder with tainted reader
+	{
+		Code: []string{`
+package main
+
+import (
+	"net/http"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type Config struct {
+	Key string
+}
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	data := r.URL.Query().Get("yaml")
+	dec := yaml.NewDecoder(strings.NewReader(data))
+	var cfg Config
+	dec.Decode(&cfg)
+	_ = cfg
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	// Positive: go.yaml.in/yaml/v4 Load with tainted bytes
+	{
+		Code: []string{`
+package main
+
+import (
+	"net/http"
+
+	"go.yaml.in/yaml/v4"
+)
+
+type Config struct {
+	Key string
+}
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	data := r.FormValue("payload")
+	var cfg Config
+	yaml.Load([]byte(data), &cfg)
+	_ = cfg
+}
+`},
+		Errors: 1,
+		Config: gosec.NewConfig(),
+	},
+	// Negative: go.yaml.in/yaml/v3 Unmarshal of a constant document
+	{
+		Code: []string{`
+package main
+
+import "go.yaml.in/yaml/v3"
+
+type Config struct {
+	Key string
+}
+
+func main() {
+	var cfg Config
+	yaml.Unmarshal([]byte("key: value\n"), &cfg)
+	_ = cfg
+}
+`},
+		Errors: 0,
+		Config: gosec.NewConfig(),
+	},
 }
