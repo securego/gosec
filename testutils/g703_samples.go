@@ -242,4 +242,82 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "static/index.html")
 }
 `}, 0, gosec.NewConfig()},
+	// True negative: os.WriteFile with user-controlled content and a hardcoded path
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"os"
+)
+
+func handler(r *http.Request) {
+	content := r.FormValue("content")
+	os.WriteFile("data/copy.txt", []byte(content), 0o600)
+}
+`}, 0, gosec.NewConfig()},
+	// True negative: ioutil.WriteFile with user-controlled content and a hardcoded path
+	{[]string{`
+package main
+
+import (
+	"io/ioutil"
+	"net/http"
+)
+
+func handler(r *http.Request) {
+	content := r.FormValue("content")
+	ioutil.WriteFile("data/copy.txt", []byte(content), 0o600)
+}
+`}, 0, gosec.NewConfig()},
+	// True positive: ioutil.WriteFile with a user-controlled path
+	{[]string{`
+package main
+
+import (
+	"io/ioutil"
+	"net/http"
+)
+
+func handler(r *http.Request) {
+	name := r.FormValue("name")
+	ioutil.WriteFile(name, []byte("data"), 0o600)
+}
+`}, 1, gosec.NewConfig()},
+	// True negative: user-controlled content passed to a helper that writes to a hardcoded directory
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+)
+
+func save(dir, text string) error {
+	return os.WriteFile(filepath.Join(dir, "copy.txt"), []byte(text), 0o600)
+}
+
+func handler(r *http.Request) {
+	_ = save("data", r.FormValue("content"))
+}
+`}, 0, gosec.NewConfig()},
+	// True positive: user-controlled directory passed to the same helper
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+)
+
+func save(dir, text string) error {
+	return os.WriteFile(filepath.Join(dir, "copy.txt"), []byte(text), 0o600)
+}
+
+func handler(r *http.Request) {
+	_ = save(r.FormValue("dir"), "data")
+}
+`}, 1, gosec.NewConfig()},
 }
