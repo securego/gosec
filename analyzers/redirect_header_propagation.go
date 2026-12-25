@@ -105,7 +105,7 @@ func collectAnalyzerFunctions(srcFuncs []*ssa.Function) []*ssa.Function {
 	}
 
 	seen := make(map[*ssa.Function]struct{}, len(srcFuncs))
-	queue := make([]*ssa.Function, 0, len(srcFuncs))
+
 	all := make([]*ssa.Function, 0, len(srcFuncs))
 
 	enqueue := func(fn *ssa.Function) {
@@ -116,7 +116,7 @@ func collectAnalyzerFunctions(srcFuncs []*ssa.Function) []*ssa.Function {
 			return
 		}
 		seen[fn] = struct{}{}
-		queue = append(queue, fn)
+
 		all = append(all, fn)
 	}
 
@@ -124,8 +124,11 @@ func collectAnalyzerFunctions(srcFuncs []*ssa.Function) []*ssa.Function {
 		enqueue(fn)
 	}
 
-	for i := 0; i < len(queue); i++ {
-		fn := queue[i]
+	// Recheck the length because calls and closures extend the worklist.
+	next := 0
+	for next < len(all) {
+		fn := all[next]
+		next++
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instrs {
 				if makeClosure, ok := instr.(*ssa.MakeClosure); ok {

@@ -35,7 +35,7 @@ type RuleList struct {
 // RulesInfo returns all the create methods and the rule suppressed map for a
 // given list
 func (rl RuleList) RulesInfo() (map[string]gosec.RuleBuilder, map[string]bool) {
-	builders := make(map[string]gosec.RuleBuilder)
+	builders := make(map[string]gosec.RuleBuilder, len(rl.Rules))
 	for _, def := range rl.Rules {
 		builders[def.ID] = def.Create
 	}
@@ -49,7 +49,7 @@ type RuleFilter func(string) bool
 // NewRuleFilter is a closure that will include/exclude the rule ID's based on
 // the supplied boolean value.
 func NewRuleFilter(action bool, ruleIDs ...string) RuleFilter {
-	rulelist := make(map[string]bool)
+	rulelist := make(map[string]bool, len(ruleIDs))
 	for _, rule := range ruleIDs {
 		rulelist[rule] = true
 	}
@@ -117,8 +117,8 @@ func Generate(trackSuppressions bool, filters ...RuleFilter) RuleList {
 		{"G601", "Implicit memory aliasing in RangeStmt", NewImplicitAliasing},
 	}
 
-	ruleMap := make(map[string]RuleDefinition)
-	ruleSuppressedMap := make(map[string]bool)
+	ruleMap := make(map[string]RuleDefinition, len(rules))
+	ruleSuppressedMap := make(map[string]bool, len(rules))
 
 RULES:
 	for _, rule := range rules {

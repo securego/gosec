@@ -17,7 +17,6 @@
 package rules
 
 import (
-	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/types"
@@ -94,7 +93,7 @@ func (t *insecureConfigTLS) checkCipherSuite(elt ast.Expr, c *gosec.Context) *is
 	if ident, ok := elt.(*ast.SelectorExpr); ok {
 		cipherName := ident.Sel.Name
 		if !slices.Contains(t.goodCiphers, cipherName) {
-			msg := fmt.Sprintf("TLS Bad Cipher Suite: %s", cipherName)
+			msg := "TLS Bad Cipher Suite: " + cipherName
 			return c.NewIssue(ident, t.ID(), msg, issue.High, issue.High)
 		}
 	}

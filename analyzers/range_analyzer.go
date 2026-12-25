@@ -374,7 +374,7 @@ func (ra *RangeAnalyzer) updateResultFromBinOpForValue(result *rangeResult, binO
 		switch inverseOp.op {
 		case "<<":
 			if vShift, ok := GetConstantInt64(inverseOp.extra); ok && vShift >= 0 {
-				val = val >> uint(vShift)
+				val >>= uint(vShift)
 			}
 		case "+":
 			if vAdd, ok := GetConstantInt64(inverseOp.extra); ok {
@@ -394,7 +394,7 @@ func (ra *RangeAnalyzer) updateResultFromBinOpForValue(result *rangeResult, binO
 			operandsFlipped = !operandsFlipped
 		case ">>":
 			if vShift, ok := GetConstantInt64(inverseOp.extra); ok && vShift >= 0 {
-				val = val << uint(vShift)
+				val <<= uint(vShift)
 			}
 		case "*":
 			if vMul, ok := GetConstantUint64(inverseOp.extra); ok && vMul > 0 {
@@ -419,7 +419,7 @@ func (ra *RangeAnalyzer) updateResultFromBinOpForValue(result *rangeResult, binO
 		switch op.op {
 		case "<<":
 			if vShift, ok := GetConstantInt64(op.extra); ok && vShift >= 0 {
-				val = val << uint(vShift)
+				val <<= uint(vShift)
 			}
 		case "+":
 			if vAdd, ok := GetConstantInt64(op.extra); ok {
@@ -441,7 +441,7 @@ func (ra *RangeAnalyzer) updateResultFromBinOpForValue(result *rangeResult, binO
 			}
 		case ">>":
 			if vShift, ok := GetConstantInt64(op.extra); ok && vShift >= 0 {
-				val = val >> uint(vShift)
+				val >>= uint(vShift)
 			}
 		case "*":
 			isSrcUnsigned := isUint(v)
@@ -466,10 +466,10 @@ func (ra *RangeAnalyzer) updateResultFromBinOpForValue(result *rangeResult, binO
 							if val < minInt64/vMul {
 								return
 							}
-							val = val * vMul
+							val *= vMul
 						}
 					} else {
-						val = val * vMul
+						val *= vMul
 						operandsFlipped = !operandsFlipped
 					}
 				}
@@ -482,7 +482,7 @@ func (ra *RangeAnalyzer) updateResultFromBinOpForValue(result *rangeResult, binO
 					}
 					operandsFlipped = !operandsFlipped
 				} else { // v = x / extra. x < val => v < val / vQuo
-					val = val / vQuo
+					val /= vQuo
 				}
 			}
 		case "neg":
@@ -552,12 +552,7 @@ func (ra *RangeAnalyzer) isNonNegativeRecursive(v ssa.Value) bool {
 				}
 				return len(v.Call.Args) > 0
 			case "max":
-				for _, arg := range v.Call.Args {
-					if ra.isNonNegativeRecursive(arg) {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(v.Call.Args, ra.isNonNegativeRecursive)
 			}
 		}
 		if callee := v.Call.StaticCallee(); callee != nil {
@@ -1304,8 +1299,7 @@ func (ra *RangeAnalyzer) Precedes(a, b ssa.Instruction) bool {
 // IsRangeCheck determines if an instruction is part of a range check for a value.
 func IsRangeCheck(v ssa.Value, x ssa.Value) bool {
 	compareVal, _ := getRealValueFromOperation(x)
-	switch op := v.(type) {
-	case *ssa.BinOp:
+	if op, ok := v.(*ssa.BinOp); ok {
 		switch op.Op {
 		case token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ:
 			leftMatch := isSameOrRelated(op.X, x) || isSameOrRelated(op.X, compareVal)
@@ -1547,8 +1541,8 @@ func (ra *RangeAnalyzer) resolveAllocRange(alloc *ssa.Alloc, block *ssa.BasicBlo
 		startIndex := -1
 
 		// Find the index of the load instruction to start scanning backwards from it.
-		for i := len(instrs) - 1; i >= 0; i-- {
-			if instrs[i] == loadInstr {
+		for i, instr := range slices.Backward(instrs) {
+			if instr == loadInstr {
 				startIndex = i
 				break
 			}

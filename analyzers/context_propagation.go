@@ -17,6 +17,7 @@ package analyzers
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/buildssa"
@@ -111,8 +112,7 @@ func functionHasRequestContext(fn *ssa.Function) bool {
 	}
 
 	params := fn.Signature.Params()
-	for i := 0; i < params.Len(); i++ {
-		p := params.At(i)
+	for p := range params.Variables() {
 		if p == nil {
 			continue
 		}
@@ -185,13 +185,7 @@ func (s *contextPropagationState) detectUnsafeGoroutines(fn *ssa.Function, conte
 				continue
 			}
 
-			hasBackgroundCtx := false
-			for _, arg := range goInstr.Call.Args {
-				if isBackgroundOrTodoValue(arg) {
-					hasBackgroundCtx = true
-					break
-				}
-			}
+			hasBackgroundCtx := slices.ContainsFunc(goInstr.Call.Args, isBackgroundOrTodoValue)
 
 			if !hasBackgroundCtx {
 				for _, callee := range resolveGoCallTargets(goInstr) {
@@ -816,10 +810,8 @@ func isCancelCalled(cancelValue ssa.Value, allFuncs []*ssa.Function) bool {
 			case *ssa.Return:
 				// Cancel function is returned to the caller — responsibility
 				// is transferred; treat as "called".
-				for _, result := range r.Results {
-					if result == current {
-						return true
-					}
+				if slices.Contains(r.Results, current) {
+					return true
 				}
 			}
 		}
@@ -1149,12 +1141,7 @@ func isUsedInCall(common *ssa.CallCommon, target ssa.Value) bool {
 	if common.Value == target {
 		return true
 	}
-	for _, arg := range common.Args {
-		if arg == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(common.Args, target)
 }
 
 func isContextType(t types.Type) bool {

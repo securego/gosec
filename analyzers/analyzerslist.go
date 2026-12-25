@@ -122,7 +122,7 @@ type AnalyzerList struct {
 // AnalyzersInfo returns all the create methods and the analyzer suppressed map for a
 // given list
 func (al *AnalyzerList) AnalyzersInfo() (map[string]AnalyzerDefinition, map[string]bool) {
-	builders := make(map[string]AnalyzerDefinition)
+	builders := make(map[string]AnalyzerDefinition, len(al.Analyzers))
 	for _, def := range al.Analyzers {
 		builders[def.ID] = def
 	}
@@ -136,7 +136,7 @@ type AnalyzerFilter func(string) bool
 // NewAnalyzerFilter is a closure that will include/exclude the analyzer ID's based on
 // the supplied boolean value (false means don't remove, true means exclude).
 func NewAnalyzerFilter(action bool, analyzerIDs ...string) AnalyzerFilter {
-	analyzerlist := make(map[string]bool)
+	analyzerlist := make(map[string]bool, len(analyzerIDs))
 	for _, analyzer := range analyzerIDs {
 		analyzerlist[analyzer] = true
 	}
@@ -176,8 +176,8 @@ var defaultAnalyzers = []AnalyzerDefinition{
 
 // Generate the list of analyzers to use
 func Generate(trackSuppressions bool, filters ...AnalyzerFilter) *AnalyzerList {
-	analyzerMap := make(map[string]AnalyzerDefinition)
-	analyzerSuppressedMap := make(map[string]bool)
+	analyzerMap := make(map[string]AnalyzerDefinition, len(defaultAnalyzers))
+	analyzerSuppressedMap := make(map[string]bool, len(defaultAnalyzers))
 
 	for _, analyzer := range defaultAnalyzers {
 		analyzerSuppressedMap[analyzer.ID] = false

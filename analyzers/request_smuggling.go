@@ -58,8 +58,6 @@ func runRequestSmugglingAnalysis(pass *analysis.Pass) (any, error) {
 	state := newRequestSmugglingState(pass, ssaResult.SSA.SrcFuncs)
 	defer state.Release()
 
-	var issues []*issue.Issue
-
 	// Single traversal to detect all patterns
 	TraverseSSA(ssaResult.SSA.SrcFuncs, func(b *ssa.BasicBlock, instr ssa.Instruction) {
 		// Track header operations for conflicts
@@ -67,8 +65,7 @@ func runRequestSmugglingAnalysis(pass *analysis.Pass) (any, error) {
 	})
 
 	// Check for header conflicts after traversal
-	headerIssues := state.detectHeaderConflicts()
-	issues = append(issues, headerIssues...)
+	issues := state.detectHeaderConflicts()
 
 	if len(issues) > 0 {
 		return issues, nil
@@ -217,7 +214,7 @@ func (s *requestSmugglingState) findResponseWriter(headerSetCall *ssa.Call) ssa.
 	receiver := headerSetCall.Call.Args[0]
 
 	// Trace back through Header() call
-	for depth := 0; depth < 5; depth++ {
+	for range 5 {
 		switch v := receiver.(type) {
 		case *ssa.Call:
 			// Check if this is a Header() call
@@ -282,10 +279,7 @@ func (s *requestSmugglingState) detectHeaderConflicts() []*issue.Issue {
 	for _, tracker := range s.headerOps {
 		if tracker.hasTransferEncoding && tracker.hasContentLength {
 			// Use the position of the second header set (either could be first)
-			pos := tracker.clPos
-			if tracker.tePos > tracker.clPos {
-				pos = tracker.tePos
-			}
+			pos := max(tracker.tePos, tracker.clPos)
 
 			issue := newIssue(s.Pass,
 				msgConflictingHeaders,

@@ -136,7 +136,7 @@ func (p *TestPackage) CreateContext(filename string, opts ...Option) *gosec.Cont
 					Info:         pkg.TypesInfo,
 					Pkg:          pkg.Types,
 					Imports:      gosec.NewImportTracker(),
-					PassedValues: make(map[string]interface{}),
+					PassedValues: make(map[string]any),
 				}
 				ctx.Imports.TrackPackages(ctx.Pkg.Imports()...)
 				return ctx

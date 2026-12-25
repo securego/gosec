@@ -48,6 +48,7 @@ func (a *archive) getArchiveBaseType(expr ast.Expr, ctx *gosec.Context, file *as
 					if d.Tok != token.DEFINE {
 						return true
 					}
+					names = make([]*ast.Ident, 0, len(d.Lhs))
 					for _, lhs := range d.Lhs {
 						id, _ := lhs.(*ast.Ident)
 						names = append(names, id)

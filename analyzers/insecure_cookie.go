@@ -148,7 +148,7 @@ func (s *insecureCookieState) trackCookieFieldStore(store *ssa.Store) {
 // Other expressions remain unknown rather than being assumed safe.
 func cookieBoolValue(v ssa.Value) (bool, bool) {
 	negated := false
-	for depth := 0; depth < MaxDepth; depth++ {
+	for range MaxDepth {
 		if b, ok := boolConstValue(v); ok {
 			return b != negated, true
 		}

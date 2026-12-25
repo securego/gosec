@@ -115,7 +115,7 @@ func a() {
 func main() {
 	a()
 }
-`}, 0, gosec.Config{"G104": map[string]interface{}{"ioutil": []interface{}{"WriteFile"}}}},
+`}, 0, gosec.Config{"G104": map[string]any{"ioutil": []any{"WriteFile"}}}},
 		{[]string{`
 package main
 
@@ -180,7 +180,7 @@ import (
 func main() {
 	iou.WriteFile("foo.txt", []byte("bar"), os.ModeExclusive)
 }
-`}, 0, gosec.Config{"G104": map[string]interface{}{"ioutil": []interface{}{"WriteFile"}}}},
+`}, 0, gosec.Config{"G104": map[string]any{"ioutil": []any{"WriteFile"}}}},
 		{[]string{`
 package main
 
