@@ -19,7 +19,6 @@ package rules
 import (
 	"go/ast"
 	"go/constant"
-	"go/token"
 	"go/types"
 	"slices"
 
@@ -172,54 +171,26 @@ func (t *insecureConfigTLS) resolveTLSVersion(expr ast.Expr, c *gosec.Context) i
 }
 
 func (t *insecureConfigTLS) resolveBoolConst(expr ast.Expr, c *gosec.Context) (bool, bool) {
-	if id, ok := expr.(*ast.Ident); ok {
-		if id.Name == "true" {
-			return true, true
-		}
-		if id.Name == "false" {
-			return false, true
+	if val, ok := boolConst(expr, c); ok {
+		return val, true
+	}
+	// The initial value of a variable only counts if nothing changes it later.
+	if id, ok := ast.Unparen(expr).(*ast.Ident); ok && !assignedAfterDecl(id, c) {
+		if init := t.findDefinition(c.Info.ObjectOf(id), c); init != nil {
+			return boolConst(init, c)
 		}
 	}
-
-	if u, ok := expr.(*ast.UnaryExpr); ok && u.Op == token.NOT {
-		if op, ok := u.X.(*ast.Ident); ok {
-			if op.Name == "true" {
-				return false, true
-			}
-			if op.Name == "false" {
-				return true, true
-			}
-		}
-	}
-
-	if id, ok := expr.(*ast.Ident); ok {
-		obj := c.Info.ObjectOf(id)
-		if obj != nil {
-			init := t.findDefinition(obj, c)
-			if init != nil {
-				if iid, ok := init.(*ast.Ident); ok {
-					if iid.Name == "true" {
-						return true, true
-					}
-					if iid.Name == "false" {
-						return false, true
-					}
-				}
-				if uu, ok := init.(*ast.UnaryExpr); ok && uu.Op == token.NOT {
-					if op, ok := uu.X.(*ast.Ident); ok {
-						if op.Name == "true" {
-							return false, true
-						}
-						if op.Name == "false" {
-							return true, true
-						}
-					}
-				}
-			}
-		}
-	}
-
 	return false, false // unknown
+}
+
+// boolConst returns the value of a constant boolean expression. The constant can
+// be declared in another file or package.
+func boolConst(expr ast.Expr, c *gosec.Context) (bool, bool) {
+	tv, ok := c.Info.Types[expr]
+	if !ok || tv.Value == nil || tv.Value.Kind() != constant.Bool {
+		return false, false
+	}
+	return constant.BoolVal(tv.Value), true
 }
 
 func (t *insecureConfigTLS) processTLSConfVal(key ast.Expr, value ast.Expr, c *gosec.Context) *issue.Issue {

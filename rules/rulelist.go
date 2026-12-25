@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Package rules implements AST-based security checks for Go source code.
 package rules
 
 import "github.com/securego/gosec/v2"

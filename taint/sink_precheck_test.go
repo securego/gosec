@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -90,7 +91,7 @@ func Constant() { Sink("safe") }
 				require.Len(t, issues, tt.want)
 				for i, found := range issues {
 					assert.Equal(t, expected[i].SinkPos, reported[i].Pos)
-					assert.Equal(t, fmt.Sprint(pass.Fset.Position(expected[i].SinkPos).Line), found.Line)
+					assert.Equal(t, strconv.Itoa(pass.Fset.Position(expected[i].SinkPos).Line), found.Line)
 				}
 			}
 		})
@@ -160,7 +161,8 @@ func sinkPrecheckPass(tb testing.TB, source, target string) (*analysis.Pass, *bu
 	ssaPkg.Build()
 	fn := ssaPkg.Func(target)
 	require.NotNil(tb, fn)
-	funcs := []*ssa.Function{fn}
+	funcs := make([]*ssa.Function, 1, 1+len(fn.AnonFuncs))
+	funcs[0] = fn
 	funcs = append(funcs, fn.AnonFuncs...)
 	pass := &analysis.Pass{
 		Fset: fset, Files: files, Pkg: pkg, TypesInfo: info,

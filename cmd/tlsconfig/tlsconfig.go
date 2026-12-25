@@ -68,11 +68,10 @@ func getTLSConfFromURL(url string) (*ServerSideTLSJson, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer r.Body.Close() //#nosec G307
 
 	var sstls ServerSideTLSJson
-	err = json.NewDecoder(r.Body).Decode(&sstls)
-	if err != nil {
+	decodeErr := json.NewDecoder(r.Body).Decode(&sstls)
+	if err := errors.Join(decodeErr, r.Body.Close()); err != nil {
 		return nil, err
 	}
 

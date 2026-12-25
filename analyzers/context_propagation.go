@@ -66,7 +66,7 @@ func (s *contextPropagationState) addIssue(pos token.Pos, what string, severity 
 	if _, found := s.issues[pos]; found {
 		return
 	}
-	s.issues[pos] = newIssue(s.Pass.Analyzer.Name, what, s.Pass.Fset, pos, severity, confidence)
+	s.issues[pos] = newIssue(s.Pass, what, pos, severity, confidence)
 }
 
 func runContextPropagationAnalysis(pass *analysis.Pass) (any, error) {

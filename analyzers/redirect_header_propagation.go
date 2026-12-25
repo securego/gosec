@@ -160,7 +160,7 @@ func addRedirectIssue(issues map[token.Pos]*issue.Issue, pass *analysis.Pass, po
 	if _, exists := issues[pos]; exists {
 		return
 	}
-	issues[pos] = newIssue(pass.Analyzer.Name, what, pass.Fset, pos, severity, confidence)
+	issues[pos] = newIssue(pass, what, pos, severity, confidence)
 }
 
 func findRedirectLikeParams(fn *ssa.Function) (*ssa.Parameter, bool) {

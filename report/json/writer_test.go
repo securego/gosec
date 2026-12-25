@@ -48,15 +48,15 @@ var _ = Describe("JSON Writer", func() {
 			err := jsonreport.WriteReport(buf, data)
 			Expect(err).ShouldNot(HaveOccurred())
 
-			var result map[string]interface{}
+			var result map[string]any
 			err = json.Unmarshal(buf.Bytes(), &result)
 			Expect(err).ShouldNot(HaveOccurred())
 
 			Expect(result).To(HaveKey("Issues"))
-			issues := result["Issues"].([]interface{})
+			issues := result["Issues"].([]any)
 			Expect(issues).To(HaveLen(1))
 
-			firstIssue := issues[0].(map[string]interface{})
+			firstIssue := issues[0].(map[string]any)
 			Expect(firstIssue["file"]).To(Equal("/home/src/project/test.go"))
 			Expect(firstIssue["line"]).To(Equal("1"))
 			Expect(firstIssue["rule_id"]).To(Equal("G101"))
@@ -74,7 +74,7 @@ var _ = Describe("JSON Writer", func() {
 			err := jsonreport.WriteReport(buf, data)
 			Expect(err).ShouldNot(HaveOccurred())
 
-			var result map[string]interface{}
+			var result map[string]any
 			err = json.Unmarshal(buf.Bytes(), &result)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(result).To(HaveKey("Issues"))
@@ -96,12 +96,12 @@ var _ = Describe("JSON Writer", func() {
 			err := jsonreport.WriteReport(buf, data)
 			Expect(err).ShouldNot(HaveOccurred())
 
-			var result map[string]interface{}
+			var result map[string]any
 			err = json.Unmarshal(buf.Bytes(), &result)
 			Expect(err).ShouldNot(HaveOccurred())
 
 			Expect(result).To(HaveKey("Stats"))
-			stats := result["Stats"].(map[string]interface{})
+			stats := result["Stats"].(map[string]any)
 			Expect(stats["files"]).To(BeNumerically("==", 10))
 			Expect(stats["lines"]).To(BeNumerically("==", 500))
 			Expect(stats["nosec"]).To(BeNumerically("==", 2))
@@ -131,12 +131,12 @@ var _ = Describe("JSON Writer", func() {
 			err := jsonreport.WriteReport(buf, data)
 			Expect(err).ShouldNot(HaveOccurred())
 
-			var result map[string]interface{}
+			var result map[string]any
 			err = json.Unmarshal(buf.Bytes(), &result)
 			Expect(err).ShouldNot(HaveOccurred())
 
-			issues := result["Issues"].([]interface{})
-			firstIssue := issues[0].(map[string]interface{})
+			issues := result["Issues"].([]any)
+			firstIssue := issues[0].(map[string]any)
 			details := firstIssue["details"].(string)
 			Expect(details).To(ContainSubstring("Quote: \""))
 			Expect(details).To(ContainSubstring("Backslash: \\"))

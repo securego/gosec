@@ -108,9 +108,8 @@ func runConversionOverflow(pass *analysis.Pass) (any, error) {
 							state.msgCache[pair] = msg
 						}
 
-						issues = append(issues, newIssue(pass.Analyzer.Name,
+						issues = append(issues, newIssue(pass,
 							msg,
-							pass.Fset,
 							instr.Pos(),
 							issue.High,
 							issue.Medium,

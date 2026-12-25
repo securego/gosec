@@ -102,8 +102,9 @@ func dumpAst(files ...string) {
 			continue
 		}
 
-		//#nosec -- Print the AST.
-		ast.Print(fset, f)
+		if err := ast.Print(fset, f); err != nil {
+			fmt.Fprintf(os.Stderr, "Unable to print AST for %s: %v\n", arg, err)
+		}
 	}
 }
 

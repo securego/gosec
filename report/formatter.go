@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Package report formats gosec findings for output.
 package report
 
 import (
@@ -86,7 +87,7 @@ func CreateReport(w io.Writer, format string, enableColor bool, rootPaths []stri
 }
 
 func filterOutSuppressedIssues(issues []*issue.Issue) []*issue.Issue {
-	nonSuppressedIssues := []*issue.Issue{}
+	nonSuppressedIssues := make([]*issue.Issue, 0, len(issues))
 	for _, issue := range issues {
 		if len(issue.Suppressions) == 0 {
 			nonSuppressedIssues = append(nonSuppressedIssues, issue)

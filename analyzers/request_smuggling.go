@@ -281,10 +281,8 @@ func (s *requestSmugglingState) detectHeaderConflicts() []*issue.Issue {
 			// Use the position of the second header set (either could be first)
 			pos := max(tracker.tePos, tracker.clPos)
 
-			issue := newIssue(
-				s.Pass.Analyzer.Name,
+			issue := newIssue(s.Pass,
 				msgConflictingHeaders,
-				s.Pass.Fset,
 				pos,
 				issue.High,
 				issue.High,

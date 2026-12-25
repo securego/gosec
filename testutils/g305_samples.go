@@ -243,4 +243,65 @@ func extractPaths(reader *zip.Reader, target string) []string {
 	return paths
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// Cleaning the name of an archive entry keeps its leading ".." elements
+package unzip
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"path"
+	"path/filepath"
+)
+
+func zipPaths(reader *zip.Reader, target string) []string {
+	var paths []string
+	for _, file := range reader.File {
+		paths = append(paths, filepath.Join(target, filepath.Clean(file.Name)))
+		paths = append(paths, filepath.Join(target, filepath.Clean(filepath.FromSlash(file.Name))))
+		name := path.Clean(file.Name)
+		paths = append(paths, filepath.Join(target, name))
+	}
+	return paths
+}
+
+func tarPath(header *tar.Header, target string) string {
+	return filepath.Join(target, (header.Name))
+}
+`}, 4, gosec.NewConfig()},
+	{[]string{`
+// Names read through zip.FileHeader
+package unzip
+
+import (
+	"archive/zip"
+	"path/filepath"
+)
+
+func headerPath(header *zip.FileHeader, target string) string {
+	return filepath.Join(target, header.Name)
+}
+
+func filePath(file *zip.File, target string) string {
+	return filepath.Join(target, file.FileHeader.Name)
+}
+`}, 2, gosec.NewConfig()},
+	{[]string{`
+// The base name of an entry and a rooted name stay in the target (no issue)
+package unzip
+
+import (
+	"archive/zip"
+	"path/filepath"
+)
+
+func extractPaths(reader *zip.Reader, target string) []string {
+	var paths []string
+	for _, file := range reader.File {
+		paths = append(paths, filepath.Join(target, filepath.Base(file.Name)))
+		paths = append(paths, filepath.Join(target, filepath.Clean("/"+file.Name)))
+	}
+	return paths
+}
+`}, 0, gosec.NewConfig()},
 }

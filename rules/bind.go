@@ -45,7 +45,7 @@ func (r *bindsToAllNetworkInterfaces) Match(n ast.Node, c *gosec.Context) (*issu
 	if callExpr == nil {
 		// (*net.ListenConfig).Listen and ListenPacket take the address as their third argument.
 		if callExpr = r.methodCalls.ContainsCallExpr(n, c); callExpr != nil && len(callExpr.Args) > 2 && !isUnixNetwork(staticStringValues(callExpr.Args[1], c)) {
-			for _, value := range staticStringValues(callExpr.Args[2], c) {
+			for _, value := range addressValues(callExpr.Args[2], c) {
 				if bindsToAllInterfaces(value.value, value.partial) {
 					return c.NewIssue(n, r.ID(), r.What, r.Severity, r.Confidence), nil
 				}
@@ -54,7 +54,7 @@ func (r *bindsToAllNetworkInterfaces) Match(n ast.Node, c *gosec.Context) (*issu
 		return nil, nil
 	}
 	if len(callExpr.Args) > 1 && !isUnixNetwork(staticStringValues(callExpr.Args[0], c)) {
-		for _, value := range staticStringValues(callExpr.Args[1], c) {
+		for _, value := range addressValues(callExpr.Args[1], c) {
 			if bindsToAllInterfaces(value.value, value.partial) {
 				return c.NewIssue(n, r.ID(), r.What, r.Severity, r.Confidence), nil
 			}
@@ -106,7 +106,7 @@ func typedAddrBindsToAllInterfaces(expr ast.Expr, c *gosec.Context) bool {
 	case *ast.CallExpr:
 		if pkg, fn, err := gosec.GetCallInfo(e, c); err == nil && pkg == "net" &&
 			(fn == "ResolveTCPAddr" || fn == "ResolveUDPAddr") && len(e.Args) > 1 {
-			for _, value := range staticStringValues(e.Args[1], c) {
+			for _, value := range addressValues(e.Args[1], c) {
 				if bindsToAllInterfaces(value.value, value.partial) {
 					return true
 				}
@@ -321,6 +321,30 @@ func staticStringValues(expr ast.Expr, c *gosec.Context) []staticStringValue {
 		}
 	}
 	return nil
+}
+
+// addressValues resolves the statically known values of a listen address. In
+// addition to staticStringValues, it handles net.JoinHostPort calls with a known
+// host, passed directly or through a variable. The port does not matter.
+func addressValues(expr ast.Expr, c *gosec.Context) []staticStringValue {
+	addr := ast.Unparen(expr)
+	if ident, ok := addr.(*ast.Ident); ok {
+		addr = resolveIdentExpr(ident, c)
+	}
+	call, ok := addr.(*ast.CallExpr)
+	if !ok || len(call.Args) != 2 {
+		return staticStringValues(expr, c)
+	}
+	if pkg, fn, err := gosec.GetCallInfo(call, c); err != nil || pkg != "net" || fn != "JoinHostPort" {
+		return staticStringValues(expr, c)
+	}
+	var values []staticStringValue
+	for _, host := range staticStringValues(call.Args[0], c) {
+		if !host.partial {
+			values = append(values, staticStringValue{value: net.JoinHostPort(host.value, "0")})
+		}
+	}
+	return values
 }
 
 // NewBindsToAllNetworkInterfaces detects socket connections that are setup to

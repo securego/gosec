@@ -2312,4 +2312,73 @@ func Echo(r *http.Request) {
 	log.Println(newPart(r.FormValue("q")).text)
 }
 `}, 0, gosec.NewConfig()},
+
+	// *sql.Conn: every method that takes a query is a sink
+	{[]string{`
+package main
+
+import (
+	"database/sql"
+	"net/http"
+)
+
+func handler(conn *sql.Conn, r *http.Request) {
+	query := "SELECT * FROM users WHERE name = '" + r.FormValue("name") + "'"
+	conn.QueryContext(r.Context(), query)
+	conn.QueryRowContext(r.Context(), query)
+	conn.ExecContext(r.Context(), query)
+	conn.PrepareContext(r.Context(), query)
+}
+`}, 4, gosec.NewConfig()},
+
+	// *sql.Conn taken from the pool inside the handler
+	{[]string{`
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"net/http"
+)
+
+func handler(db *sql.DB, r *http.Request) {
+	conn, err := db.Conn(r.Context())
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	query := fmt.Sprintf("DELETE FROM users WHERE id = %s", r.FormValue("id"))
+	conn.ExecContext(r.Context(), query)
+}
+`}, 1, gosec.NewConfig()},
+
+	// Safe: request data is passed to *sql.Conn as a query parameter
+	{[]string{`
+package main
+
+import (
+	"database/sql"
+	"net/http"
+)
+
+func handler(conn *sql.Conn, r *http.Request) {
+	conn.QueryContext(r.Context(), "SELECT * FROM users WHERE name = ?", r.FormValue("name"))
+	conn.ExecContext(r.Context(), "DELETE FROM users WHERE id = ?", r.FormValue("id"))
+}
+`}, 0, gosec.NewConfig()},
+
+	// Safe: constant queries on *sql.Conn
+	{[]string{`
+package main
+
+import (
+	"database/sql"
+	"net/http"
+)
+
+func handler(conn *sql.Conn, r *http.Request) {
+	conn.QueryRowContext(r.Context(), "SELECT count(*) FROM users")
+	conn.PrepareContext(r.Context(), "SELECT * FROM users WHERE name = ?")
+}
+`}, 0, gosec.NewConfig()},
 }

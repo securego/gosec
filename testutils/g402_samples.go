@@ -703,4 +703,58 @@ func main() {
 	_ = cfg
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// InsecureSkipVerify through a variable that is set to true after its declaration
+package main
+
+import (
+	"crypto/tls"
+	"os"
+)
+
+func main() {
+	skip := false
+	if os.Getenv("SKIP_VERIFY") != "" {
+		skip = true
+	}
+	_ = &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: skip}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// InsecureSkipVerify through a package variable bound to a flag
+package main
+
+import (
+	"crypto/tls"
+	"flag"
+)
+
+var insecure = false
+
+func main() {
+	flag.BoolVar(&insecure, "insecure", insecure, "skip verification")
+	flag.Parse()
+	_ = &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: insecure}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// InsecureSkipVerify through constants that are false (no issue)
+package main
+
+import "crypto/tls"
+
+const debug = false
+
+var skip = debug
+
+func main() {
+	_ = &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: (false)}
+	_ = &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: debug && !strict}
+	_ = &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: skip}
+}
+`, `
+package main
+
+const strict = true
+`}, 0, gosec.NewConfig()},
 }

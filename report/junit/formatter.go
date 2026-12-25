@@ -23,7 +23,7 @@ func generatePlaintext(issue *issue.Issue) string {
 // GenerateReport Convert a gosec report to a JUnit Report
 func GenerateReport(data *gosec.ReportInfo) Report {
 	var xmlReport Report
-	testsuites := map[string]int{}
+	suiteIndexes := make(map[string]int)
 
 	// JUnit consumers may collapse cases with the same name in a suite.
 	// Keep the file-only name when it already identifies a single finding.
@@ -31,15 +31,20 @@ func GenerateReport(data *gosec.ReportInfo) Report {
 	counts := make(map[caseKey]int)
 	for _, issue := range data.Issues {
 		counts[caseKey{issue.What, issue.File}]++
+		index, ok := suiteIndexes[issue.What]
+		if !ok {
+			index = len(xmlReport.Testsuites)
+			suiteIndexes[issue.What] = index
+			xmlReport.Testsuites = append(xmlReport.Testsuites, NewTestsuite(issue.What))
+		}
+		xmlReport.Testsuites[index].Tests++
+	}
+	for _, suite := range xmlReport.Testsuites {
+		suite.Testcases = make([]*Testcase, 0, suite.Tests)
 	}
 
 	for _, issue := range data.Issues {
-		index, ok := testsuites[issue.What]
-		if !ok {
-			xmlReport.Testsuites = append(xmlReport.Testsuites, NewTestsuite(issue.What))
-			index = len(xmlReport.Testsuites) - 1
-			testsuites[issue.What] = index
-		}
+		suite := xmlReport.Testsuites[suiteIndexes[issue.What]]
 		failure := NewFailure("Found 1 vulnerability. See stacktrace for details.", generatePlaintext(issue))
 		name := issue.File
 		if counts[caseKey{issue.What, issue.File}] > 1 {
@@ -47,8 +52,7 @@ func GenerateReport(data *gosec.ReportInfo) Report {
 		}
 		testcase := NewTestcase(name, failure)
 
-		xmlReport.Testsuites[index].Testcases = append(xmlReport.Testsuites[index].Testcases, testcase)
-		xmlReport.Testsuites[index].Tests++
+		suite.Testcases = append(suite.Testcases, testcase)
 	}
 
 	return xmlReport

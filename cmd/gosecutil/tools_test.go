@@ -107,12 +107,12 @@ var _ = Describe("utilities.run", func() {
 func main() {}
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
 	})
 
@@ -127,8 +127,9 @@ func main() {}
 
 		utils.run(tempFile.Name())
 
-		w.Close()
 		os.Stdout = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -158,8 +159,8 @@ var _ = Describe("shouldSkip", func() {
 	It("should return false for valid file", func() {
 		tempFile, err := os.CreateTemp("", "test-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(tempFile.Name())
-		tempFile.Close()
+		DeferCleanup(os.Remove, tempFile.Name())
+		Expect(tempFile.Close()).To(Succeed())
 
 		// Capture stderr
 		old := os.Stderr
@@ -168,8 +169,9 @@ var _ = Describe("shouldSkip", func() {
 
 		result := shouldSkip(tempFile.Name())
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 		_, _ = io.Copy(io.Discard, r)
 
 		Expect(result).To(BeFalse())
@@ -183,8 +185,9 @@ var _ = Describe("shouldSkip", func() {
 
 		result := shouldSkip("/nonexistent/file.go")
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -197,7 +200,7 @@ var _ = Describe("shouldSkip", func() {
 	It("should return true for directory", func() {
 		tempDir, err := os.MkdirTemp("", "test-dir-*")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.RemoveAll(tempDir)
+		DeferCleanup(os.RemoveAll, tempDir)
 
 		// Capture stderr
 		old := os.Stderr
@@ -206,8 +209,9 @@ var _ = Describe("shouldSkip", func() {
 
 		result := shouldSkip(tempDir)
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -234,13 +238,29 @@ func main() {
 }
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
+	})
+
+	It("reports a write failure when stdout is closed", func() {
+		r, w, err := os.Pipe()
+		Expect(err).NotTo(HaveOccurred())
+		defer func() { Expect(r.Close()).To(Succeed()) }()
+		func() {
+			out, stderr := os.Stdout, os.Stderr
+			defer func() { os.Stdout, os.Stderr = out, stderr }()
+			os.Stdout, os.Stderr = tempFile, w // The fixture file is already closed.
+			dumpAst(tempFile.Name())
+		}()
+		Expect(w.Close()).To(Succeed())
+		message, err := io.ReadAll(r)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(message)).To(ContainSubstring("Unable to print AST for " + tempFile.Name()))
 	})
 
 	It("should dump AST for valid file", func() {
@@ -251,8 +271,9 @@ func main() {
 
 		dumpAst(tempFile.Name())
 
-		w.Close()
 		os.Stdout = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -273,10 +294,10 @@ func main() {
 
 		dumpAst("/nonexistent/file.go")
 
-		wErr.Close()
-		wOut.Close()
 		os.Stderr = oldErr
 		os.Stdout = oldOut
+		Expect(wErr.Close()).To(Succeed())
+		Expect(wOut.Close()).To(Succeed())
 
 		var bufErr bytes.Buffer
 		_, _ = io.Copy(&bufErr, rErr)
@@ -288,10 +309,10 @@ func main() {
 	It("should handle invalid Go file", func() {
 		invalidFile, err := os.CreateTemp("", "invalid-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(invalidFile.Name())
+		DeferCleanup(os.Remove, invalidFile.Name())
 		_, err = invalidFile.WriteString("invalid go code {{{")
 		Expect(err).NotTo(HaveOccurred())
-		invalidFile.Close()
+		Expect(invalidFile.Close()).To(Succeed())
 
 		// Capture stderr
 		old := os.Stderr
@@ -300,8 +321,9 @@ func main() {
 
 		dumpAst(invalidFile.Name())
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -313,10 +335,10 @@ func main() {
 	It("should handle multiple files", func() {
 		file2, err := os.CreateTemp("", "test2-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(file2.Name())
+		DeferCleanup(os.Remove, file2.Name())
 		_, err = file2.WriteString("package main\nfunc test() {}")
 		Expect(err).NotTo(HaveOccurred())
-		file2.Close()
+		Expect(file2.Close()).To(Succeed())
 
 		// Should not panic
 		dumpAst(tempFile.Name(), file2.Name())
@@ -339,12 +361,12 @@ func main() {
 }
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
 	})
 
@@ -367,8 +389,9 @@ func main() {
 
 		ctx := createContext("/nonexistent/file.go")
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 		_, _ = io.Copy(io.Discard, r)
 
 		Expect(ctx).To(BeNil())
@@ -377,10 +400,10 @@ func main() {
 	It("should return nil for invalid Go file", func() {
 		invalidFile, err := os.CreateTemp("", "invalid-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(invalidFile.Name())
+		DeferCleanup(os.Remove, invalidFile.Name())
 		_, err = invalidFile.WriteString("invalid go code {{{")
 		Expect(err).NotTo(HaveOccurred())
-		invalidFile.Close()
+		Expect(invalidFile.Close()).To(Succeed())
 
 		// Capture stderr
 		old := os.Stderr
@@ -389,8 +412,9 @@ func main() {
 
 		ctx := createContext(invalidFile.Name())
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -403,7 +427,7 @@ func main() {
 	It("should parse file with comments", func() {
 		commentFile, err := os.CreateTemp("", "comment-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(commentFile.Name())
+		DeferCleanup(os.Remove, commentFile.Name())
 		_, err = commentFile.WriteString(`package main
 // This is a comment
 func main() {
@@ -411,7 +435,7 @@ func main() {
 }
 `)
 		Expect(err).NotTo(HaveOccurred())
-		commentFile.Close()
+		Expect(commentFile.Close()).To(Succeed())
 
 		ctx := createContext(commentFile.Name())
 		Expect(ctx).NotTo(BeNil())
@@ -428,8 +452,9 @@ var _ = Describe("printObject", func() {
 
 		printObject(nil)
 
-		w.Close()
 		os.Stdout = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -441,12 +466,12 @@ var _ = Describe("printObject", func() {
 	It("should print object information", func() {
 		tempFile, err := os.CreateTemp("", "test-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(tempFile.Name())
+		DeferCleanup(os.Remove, tempFile.Name())
 		_, err = tempFile.WriteString(`package main
 func main() {}
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 
 		ctx := createContext(tempFile.Name())
 		if ctx != nil && len(ctx.info.Defs) > 0 {
@@ -459,8 +484,9 @@ func main() {}
 
 					printObject(obj)
 
-					w.Close()
 					os.Stdout = old
+
+					Expect(w.Close()).To(Succeed())
 
 					var buf bytes.Buffer
 					_, _ = io.Copy(&buf, r)
@@ -484,8 +510,9 @@ var _ = Describe("checkContext", func() {
 
 		_, result := checkContext(nil, "test.go")
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -498,12 +525,12 @@ var _ = Describe("checkContext", func() {
 	It("should return true for valid context", func() {
 		tempFile, err := os.CreateTemp("", "test-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(tempFile.Name())
+		DeferCleanup(os.Remove, tempFile.Name())
 		_, err = tempFile.WriteString(`package main
 func main() {}
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 
 		ctx := createContext(tempFile.Name())
 		_, result := checkContext(ctx, tempFile.Name())
@@ -527,12 +554,12 @@ func main() {
 }
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
 	})
 
@@ -544,8 +571,9 @@ func main() {
 
 		dumpCallObj(tempFile.Name())
 
-		w.Close()
 		os.Stdout = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -563,8 +591,9 @@ func main() {
 
 		dumpCallObj("/nonexistent/file.go")
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -591,12 +620,12 @@ func main() {
 }
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
 	})
 
@@ -608,8 +637,9 @@ func main() {
 
 		dumpUses(tempFile.Name())
 
-		w.Close()
 		os.Stdout = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -627,8 +657,9 @@ func main() {
 
 		dumpUses("/nonexistent/file.go")
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 		_, _ = io.Copy(io.Discard, r)
 
 		// Should not panic
@@ -650,12 +681,12 @@ func main() {
 }
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
 	})
 
@@ -667,8 +698,9 @@ func main() {
 
 		dumpTypes(tempFile.Name())
 
-		w.Close()
 		os.Stdout = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -701,12 +733,12 @@ func main() {
 }
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
 	})
 
@@ -718,8 +750,9 @@ func main() {
 
 		dumpDefs(tempFile.Name())
 
-		w.Close()
 		os.Stdout = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -750,12 +783,12 @@ func main() {
 }
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
 	})
 
@@ -767,8 +800,9 @@ func main() {
 
 		dumpComments(tempFile.Name())
 
-		w.Close()
 		os.Stdout = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -781,10 +815,10 @@ func main() {
 	It("should handle file with no comments", func() {
 		noCommentFile, err := os.CreateTemp("", "nocomment-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(noCommentFile.Name())
+		DeferCleanup(os.Remove, noCommentFile.Name())
 		_, err = noCommentFile.WriteString("package main\nfunc main() {}")
 		Expect(err).NotTo(HaveOccurred())
-		noCommentFile.Close()
+		Expect(noCommentFile.Close()).To(Succeed())
 
 		// Should not panic
 		dumpComments(noCommentFile.Name())
@@ -816,12 +850,12 @@ func main() {
 }
 `)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if tempFile != nil {
-			os.Remove(tempFile.Name())
+			Expect(os.Remove(tempFile.Name())).To(Succeed())
 		}
 	})
 
@@ -833,8 +867,9 @@ func main() {
 
 		dumpImports(tempFile.Name())
 
-		w.Close()
 		os.Stdout = old
+
+		Expect(w.Close()).To(Succeed())
 
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
@@ -847,10 +882,10 @@ func main() {
 	It("should handle file with no imports", func() {
 		noImportFile, err := os.CreateTemp("", "noimport-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(noImportFile.Name())
+		DeferCleanup(os.Remove, noImportFile.Name())
 		_, err = noImportFile.WriteString("package main\nfunc main() {}")
 		Expect(err).NotTo(HaveOccurred())
-		noImportFile.Close()
+		Expect(noImportFile.Close()).To(Succeed())
 
 		// Should not panic
 		dumpImports(noImportFile.Name())
@@ -867,7 +902,7 @@ var _ = Describe("Integration tests", func() {
 		// Create test file
 		tempFile, err := os.CreateTemp("", "workflow-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(tempFile.Name())
+		DeferCleanup(os.Remove, tempFile.Name())
 
 		testCode := `package main
 
@@ -884,7 +919,7 @@ func main() {
 `
 		_, err = tempFile.WriteString(testCode)
 		Expect(err).NotTo(HaveOccurred())
-		tempFile.Close()
+		Expect(tempFile.Close()).To(Succeed())
 
 		// Create utilities
 		utils := newUtils()
@@ -902,17 +937,17 @@ func main() {
 	It("should handle multiple files in workflow", func() {
 		// Create multiple test files
 		files := make([]*os.File, 3)
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			var err error
 			files[i], err = os.CreateTemp("", "multi-*.go")
 			Expect(err).NotTo(HaveOccurred())
-			defer os.Remove(files[i].Name())
+			DeferCleanup(os.Remove, files[i].Name())
 
 			_, err = files[i].WriteString(`package main
 func test` + string(rune('A'+i)) + `() {}
 `)
 			Expect(err).NotTo(HaveOccurred())
-			files[i].Close()
+			Expect(files[i].Close()).To(Succeed())
 		}
 
 		// Test with dumpAst
@@ -923,10 +958,10 @@ func test` + string(rune('A'+i)) + `() {}
 	It("should handle mixed valid and invalid files", func() {
 		validFile, err := os.CreateTemp("", "valid-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(validFile.Name())
+		DeferCleanup(os.Remove, validFile.Name())
 		_, err = validFile.WriteString("package main\nfunc main() {}")
 		Expect(err).NotTo(HaveOccurred())
-		validFile.Close()
+		Expect(validFile.Close()).To(Succeed())
 
 		// Mix valid and invalid files
 		dumpAst(validFile.Name(), "/nonexistent.go")
@@ -938,8 +973,8 @@ var _ = Describe("Edge cases", func() {
 	It("should handle empty file", func() {
 		emptyFile, err := os.CreateTemp("", "empty-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(emptyFile.Name())
-		emptyFile.Close()
+		DeferCleanup(os.Remove, emptyFile.Name())
+		Expect(emptyFile.Close()).To(Succeed())
 
 		// Capture stderr
 		old := os.Stderr
@@ -948,8 +983,9 @@ var _ = Describe("Edge cases", func() {
 
 		dumpAst(emptyFile.Name())
 
-		w.Close()
 		os.Stderr = old
+
+		Expect(w.Close()).To(Succeed())
 		_, _ = io.Copy(io.Discard, r)
 
 		// Should not panic
@@ -958,10 +994,10 @@ var _ = Describe("Edge cases", func() {
 	It("should handle file with only package declaration", func() {
 		pkgFile, err := os.CreateTemp("", "pkg-*.go")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.Remove(pkgFile.Name())
+		DeferCleanup(os.Remove, pkgFile.Name())
 		_, err = pkgFile.WriteString("package main")
 		Expect(err).NotTo(HaveOccurred())
-		pkgFile.Close()
+		Expect(pkgFile.Close()).To(Succeed())
 
 		ctx := createContext(pkgFile.Name())
 		Expect(ctx).NotTo(BeNil())
@@ -971,14 +1007,13 @@ var _ = Describe("Edge cases", func() {
 		// Create temporary directory with a reasonable path
 		tempDir, err := os.MkdirTemp("", "test")
 		Expect(err).NotTo(HaveOccurred())
-		defer os.RemoveAll(tempDir)
+		DeferCleanup(os.RemoveAll, tempDir)
 
 		// Create file with long name
 		longName := filepath.Join(tempDir, strings.Repeat("a", 100)+".go")
 
 		err = os.WriteFile(longName, []byte("package main\nfunc main() {}"), 0o600)
 		if err == nil {
-			defer os.Remove(longName)
 			// Should not panic
 			dumpAst(longName)
 		}

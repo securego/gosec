@@ -202,7 +202,7 @@ func (s *insecureCookieState) addIssue(pos token.Pos, msg string) {
 	if _, exists := s.issuesByPos[pos]; exists {
 		return
 	}
-	s.issuesByPos[pos] = newIssue(s.Pass.Analyzer.Name, msg, s.Pass.Fset, pos, issue.Medium, issue.High)
+	s.issuesByPos[pos] = newIssue(s.Pass, msg, pos, issue.Medium, issue.High)
 }
 
 // isHTTPCookiePointerType returns true if t is *net/http.Cookie.

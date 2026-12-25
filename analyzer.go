@@ -17,7 +17,6 @@ package gosec
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -85,14 +84,15 @@ func newIgnores() ignores {
 }
 
 func (i ignores) parseLine(line string) (int, int) {
-	parts := strings.Split(line, "-")
-	start, err := strconv.Atoi(parts[0])
+	first, rest, ranged := strings.Cut(line, "-")
+	start, err := strconv.Atoi(first)
 	if err != nil {
 		start = 0
 	}
 	end := start
-	if len(parts) > 1 {
-		if e, err := strconv.Atoi(parts[1]); err == nil {
+	if ranged {
+		last, _, _ := strings.Cut(rest, "-")
+		if e, err := strconv.Atoi(last); err == nil {
 			end = e
 		}
 	}
@@ -147,6 +147,7 @@ type Context struct {
 	Ignores      ignores
 	PassedValues map[string]any
 	callCache    map[ast.Node]callInfo
+	snippets     *issue.SnippetCache
 }
 
 // GetFileAtNodePos returns the file at the node position in the file set available in the context.
@@ -158,7 +159,7 @@ func (ctx *Context) GetFileAtNodePos(node ast.Node) *token.File {
 func (ctx *Context) NewIssue(node ast.Node, ruleID, desc string,
 	severity, confidence issue.Score,
 ) *issue.Issue {
-	return issue.New(ctx.GetFileAtNodePos(node), node, ruleID, desc, severity, confidence)
+	return ctx.snippets.New(ctx.GetFileAtNodePos(node), node, ruleID, desc, severity, confidence)
 }
 
 // Metrics used when reporting information about a scanning run.
@@ -290,119 +291,135 @@ func (gosec *Analyzer) LoadAnalyzers(analyzerDefinitions map[string]analyzers.An
 
 // Process kicks off the analysis process for a given package
 func (gosec *Analyzer) Process(buildTags []string, packagePaths ...string) error {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	// Bound the lifetime of shared syntax and type information on large scans.
+	const batchSize = 32
+	for paths := range slices.Chunk(packagePaths, batchSize) {
+		if err := gosec.processBatch(buildTags, paths); err != nil {
+			return err
+		}
+	}
+	sortErrors(gosec.errors)
+	return nil
+}
 
+func (gosec *Analyzer) processBatch(buildTags, paths []string) error {
+	loaded := gosec.loadBatch(paths, buildTags)
 	type result struct {
-		pkgPath string
-		pkgs    []*packages.Package
-		issues  []*issue.Issue
-		stats   *Metrics
-		errors  map[string][]Error
-		err     error
+		issues []*issue.Issue
+		stats  Metrics
+		errors map[string][]Error
+		err    error
 	}
-
-	results := make(chan result, len(packagePaths)) // Buffer for all potential results
-	jobs := make(chan string, len(packagePaths))
-
-	// Fill jobs channel and close it to signal no more work
-	for _, pkgPath := range packagePaths {
-		jobs <- pkgPath
-	}
-	close(jobs)
-
-	g := errgroup.Group{}
-	g.SetLimit(gosec.concurrency)
-
-	worker := func() error {
-		for {
-			select {
-			case pkgPath, ok := <-jobs:
-				if !ok {
-					return nil // Jobs drained, worker done
+	results := make([]result, len(paths))
+	var workers errgroup.Group
+	workers.SetLimit(max(1, gosec.concurrency))
+	for i, path := range paths {
+		workers.Go(func() error {
+			r := &results[i]
+			pkgs := loaded[path]
+			if pkgs == nil {
+				pkgs, r.err = gosec.load(path, buildTags)
+				if r.err != nil {
+					return nil
 				}
-
-				pkgs, err := gosec.load(pkgPath, buildTags)
-				if err != nil {
-					results <- result{pkgPath: pkgPath, err: err}
+			}
+			for _, pkg := range pkgs {
+				if pkg.Name == "" {
 					continue
 				}
-
-				var funcIssues []*issue.Issue
-				funcStats := &Metrics{}
-				funcErrors := make(map[string][]Error)
-
-				for _, pkg := range pkgs {
-					if pkg.Name == "" {
-						continue
-					}
-
-					errs, err := ParseErrors(pkg)
-					if err != nil {
-						results <- result{
-							pkgPath: pkgPath,
-							err:     fmt.Errorf("parsing errors in pkg %q: %w", pkg.Name, err),
-						}
-						return nil // Parsing error in worker stops this package
-					}
-					// Collect parsing errors if any
-					if len(errs) > 0 {
-						for k, v := range errs {
-							funcErrors[k] = append(funcErrors[k], v...)
-						}
-					}
-
-					// Run AST-based rules (stateless)
-					issues, stats, allIgnores := gosec.checkRules(pkg)
-					funcIssues = append(funcIssues, issues...)
-					funcStats.Merge(stats)
-
-					// Run SSA-based analyzers (stateless)
-					ssaIssues, ssaStats := gosec.checkAnalyzers(pkg, allIgnores)
-					funcIssues = append(funcIssues, ssaIssues...)
-					funcStats.Merge(ssaStats)
+				errs, err := ParseErrors(pkg)
+				if err != nil {
+					r.err = fmt.Errorf("parsing errors in pkg %q: %w", pkg.Name, err)
+					return nil
 				}
-
-				results <- result{
-					pkgPath: pkgPath,
-					pkgs:    pkgs,
-					issues:  funcIssues,
-					stats:   funcStats,
-					errors:  funcErrors,
-					err:     nil,
+				if len(errs) > 0 && r.errors == nil {
+					r.errors = make(map[string][]Error, len(errs))
 				}
-			case <-ctx.Done():
-				return ctx.Err() // Early shutdown
+				for file, matches := range errs {
+					r.errors[file] = append(r.errors[file], matches...)
+				}
+				issues, stats, ignores := gosec.checkRules(pkg)
+				r.issues = append(r.issues, issues...)
+				r.stats.Merge(stats)
+				ssaIssues, ssaStats := gosec.checkAnalyzers(pkg, ignores)
+				r.issues = append(r.issues, ssaIssues...)
+				r.stats.Merge(ssaStats)
 			}
-		}
+			return nil
+		})
 	}
-
-	// Start workers
-	for i := 0; i < gosec.concurrency; i++ {
-		g.Go(worker)
+	if err := workers.Wait(); err != nil {
+		return err
 	}
-
-	// Wait for workers; first error cancels context via errgroup
-	go func() {
-		if err := g.Wait(); err != nil && !errors.Is(err, context.Canceled) {
-			cancel()
-		}
-		close(results)
-	}()
-
-	// Aggregate results
-	for r := range results {
+	for i, r := range results {
 		if r.err != nil {
-			gosec.AppendError(r.pkgPath, r.err)
+			gosec.AppendError(paths[i], r.err)
 		}
 		gosec.issues = append(gosec.issues, r.issues...)
-		gosec.stats.Merge(r.stats)
+		gosec.stats.Merge(&r.stats)
 		for file, matches := range r.errors {
 			gosec.errors[file] = append(gosec.errors[file], matches...)
 		}
 	}
-	sortErrors(gosec.errors)
-	return g.Wait() // Return any aggregated error from workers
+	return nil
+}
+
+// loadBatch shares go list and dependency loading across ordinary packages in
+// one module. Unmatched paths retain load's per-directory error handling.
+func (gosec *Analyzer) loadBatch(paths, buildTags []string) map[string][]*packages.Package {
+	if gosec.tests || len(paths) < 2 {
+		return nil
+	}
+	buildCtx := build.Default
+	buildCtx.BuildTags = buildTags
+	var root string
+	dirs := make([]string, 0, len(paths))
+	requested := make(map[string]string, len(paths))
+	for _, path := range paths {
+		dir, err := GetPkgAbsPath(path)
+		if err != nil {
+			continue
+		}
+		module := FindModuleRoot(dir)
+		if module == "" || (root != "" && root != module) {
+			return nil
+		}
+		if _, duplicate := requested[dir]; duplicate {
+			return nil
+		}
+		if _, err := buildCtx.ImportDir(path, build.ImportComment); err != nil {
+			continue
+		}
+		root = module
+		dirs = append(dirs, dir)
+		requested[dir] = path
+	}
+	if len(dirs) < 2 {
+		return nil
+	}
+	conf := &packages.Config{
+		Dir:        root,
+		Mode:       LoadMode | packages.NeedForTest,
+		BuildFlags: CLIBuildTags(buildTags),
+	}
+	pkgs, err := packages.Load(conf, dirs...)
+	if err != nil {
+		return nil
+	}
+	loaded := make(map[string][]*packages.Package, len(pkgs))
+	for _, pkg := range pkgs {
+		if len(pkg.GoFiles) == 0 || pkg.IllTyped || len(pkg.Errors) > 0 {
+			continue
+		}
+		dir := filepath.Dir(pkg.GoFiles[0])
+		path, ok := requested[dir]
+		if !ok || loaded[path] != nil {
+			return nil
+		}
+		gosec.logger.Println("Import directory:", dir)
+		loaded[path] = []*packages.Package{pkg}
+	}
+	return loaded
 }
 
 func (gosec *Analyzer) load(pkgPath string, buildTags []string) ([]*packages.Package, error) {
@@ -422,23 +439,6 @@ func (gosec *Analyzer) load(pkgPath string, buildTags []string) ([]*packages.Pac
 		return []*packages.Package{}, fmt.Errorf("importing dir %q: %w", pkgPath, err)
 	}
 
-	var packageFiles []string
-	for _, filename := range basePackage.GoFiles {
-		packageFiles = append(packageFiles, filepath.Join(abspath, filename))
-	}
-	for _, filename := range basePackage.CgoFiles {
-		packageFiles = append(packageFiles, filepath.Join(abspath, filename))
-	}
-
-	if gosec.tests {
-		testsFiles := make([]string, 0)
-		testsFiles = append(testsFiles, basePackage.TestGoFiles...)
-		testsFiles = append(testsFiles, basePackage.XTestGoFiles...)
-		for _, filename := range testsFiles {
-			packageFiles = append(packageFiles, filepath.Join(abspath, filename))
-		}
-	}
-
 	// step 2/2: pass in cli encoded build flags to build correctly,
 	// and set Dir to the module root of the package being loaded.
 	conf := &packages.Config{
@@ -446,7 +446,7 @@ func (gosec *Analyzer) load(pkgPath string, buildTags []string) ([]*packages.Pac
 		BuildFlags: CLIBuildTags(buildTags),
 		Tests:      gosec.tests,
 	}
-	patterns := packageFiles
+	var patterns []string
 	if modRoot := FindModuleRoot(abspath); modRoot != "" {
 		conf.Dir = modRoot
 		// Load module packages as a unit. go/packages chunks long filename
@@ -454,6 +454,21 @@ func (gosec *Analyzer) load(pkgPath string, buildTags []string) ([]*packages.Pac
 		// Keep the ad-hoc file route for sources outside a module.
 		patterns = []string{abspath}
 		conf.Mode |= packages.NeedForTest
+	} else {
+		groups := [][]string{basePackage.GoFiles, basePackage.CgoFiles}
+		if gosec.tests {
+			groups = append(groups, basePackage.TestGoFiles, basePackage.XTestGoFiles)
+		}
+		count := 0
+		for _, files := range groups {
+			count += len(files)
+		}
+		patterns = make([]string, 0, count)
+		for _, files := range groups {
+			for _, filename := range files {
+				patterns = append(patterns, filepath.Join(abspath, filename))
+			}
+		}
 	}
 	pkgs, err := packages.Load(conf, patterns...)
 	if err != nil {
@@ -521,6 +536,7 @@ func (gosec *Analyzer) checkRules(pkg *packages.Package) ([]*issue.Issue, *Metri
 		pkgRuleset = &rs
 	}
 
+	snippets := new(issue.SnippetCache)
 	visitor := &astVisitor{
 		gosec:             gosec,
 		ruleset:           pkgRuleset,
@@ -564,6 +580,7 @@ func (gosec *Analyzer) checkRules(pkg *packages.Package) ([]*issue.Issue, *Metri
 			Imports:      NewImportTracker(),
 			PassedValues: make(map[string]any),
 			callCache:    callCache,
+			snippets:     snippets,
 		}
 
 		visitor.context = ctx
@@ -640,7 +657,10 @@ func (gosec *Analyzer) checkAnalyzersWithSSA(pkg *packages.Package, ssaResult *b
 		Shared: sharedCache,
 	}
 
-	generatedFiles := gosec.generatedFiles(pkg)
+	var generatedFiles map[string]bool
+	if gosec.excludeGenerated {
+		generatedFiles = gosec.generatedFiles(pkg)
+	}
 	issues := make([]*issue.Issue, 0)
 	stats := &Metrics{}
 	analyzerRuns := make([][]*issue.Issue, len(gosec.analyzerSet.Analyzers))
@@ -822,8 +842,7 @@ func ParseErrors(pkg *packages.Package) (map[string][]Error, error) {
 // AppendError appends an error to the file errors
 func (gosec *Analyzer) AppendError(file string, err error) {
 	// Do not report the error for empty packages (e.g. files excluded from build with a tag)
-	var noGoErr *build.NoGoError
-	if errors.As(err, &noGoErr) {
+	if _, ok := errors.AsType[*build.NoGoError](err); ok {
 		return
 	}
 	errors := make([]Error, 0)
@@ -842,58 +861,54 @@ func (gosec *Analyzer) appendErrorAt(file string, line, column int, err error) {
 	gosec.errors[file] = errs
 }
 
-// findNoSecDirective checks if the comment group contains `#nosec` or `//gosec:disable` directive.
-// If found, it returns true and the directive's arguments.
-func findNoSecDirective(group *ast.CommentGroup, noSecDefaultTag, noSecAlternativeTag string) (bool, string) {
-	if group == nil {
-		return false, ""
-	}
-
-	// Join all comments in the group once to support multi-line nosec tags
-	text := group.Text()
-
-	// Check for nosec tags
-	for _, tag := range []string{noSecDefaultTag, noSecAlternativeTag} {
-		if found, args := findNoSecTag(text, tag); found {
-			return true, args
-		}
-	}
-
-	// Check for directive comments individually
-	for _, c := range group.List {
-		if after, ok := strings.CutPrefix(c.Text, directivePrefix); ok {
-			if len(after) == 0 || after[0] == ' ' {
-				return true, strings.TrimSpace(after)
-			}
-		}
-	}
-
-	return false, ""
+// noSecDirective is a single `#nosec` or `//gosec:disable` directive.
+type noSecDirective struct {
+	group *ast.CommentGroup // comment group which contains the directive
+	args  string            // text after the directive: rule IDs and justification
 }
 
-func findNoSecTag(text, tag string) (bool, string) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return false, ""
-	}
-
-	if strings.HasPrefix(text, tag) {
-		return true, text[len(tag):]
-	}
-
-	if idx := strings.Index(text, tag); idx > 0 {
-		// Check if it's at the beginning of a line (possibly with space)
-		for i := idx - 1; i >= 0; i-- {
-			if text[i] == '\n' {
-				return true, text[idx+len(tag):]
+// findNoSecDirectives returns every `#nosec` and `//gosec:disable` directive of the comment groups.
+// A directive has to be at the beginning of a line. The lines after a `#nosec` tag are part of its
+// arguments until the next tag.
+func findNoSecDirectives(groups []*ast.CommentGroup, noSecDefaultTag, noSecAlternativeTag string) []noSecDirective {
+	var directives []noSecDirective
+	for _, group := range groups {
+		first := len(directives)
+		for line := range strings.Lines(group.Text()) {
+			if args, found := cutNoSecTag(line, noSecDefaultTag, noSecAlternativeTag); found {
+				directives = append(directives, noSecDirective{group: group, args: args})
+			} else if len(directives) > first {
+				directives[len(directives)-1].args += line
 			}
-			if text[i] != ' ' && text[i] != '\t' {
-				break
+		}
+
+		// group.Text() drops directive comments, check them individually
+		for _, c := range group.List {
+			if after, ok := strings.CutPrefix(c.Text, directivePrefix); ok {
+				if len(after) == 0 || after[0] == ' ' {
+					directives = append(directives, noSecDirective{group: group, args: strings.TrimSpace(after)})
+				}
 			}
 		}
 	}
+	return directives
+}
 
-	return false, ""
+// cutNoSecTag returns the text after the nosec tag if the line begins with one of the tags.
+func cutNoSecTag(line string, tags ...string) (string, bool) {
+	line = strings.TrimLeft(line, " \t")
+	for _, tag := range tags {
+		if args, found := strings.CutPrefix(line, tag); found {
+			return args, true
+		}
+	}
+	return "", false
+}
+
+// noSecSuppression holds the rules suppressed by a nosec directive.
+type noSecSuppression struct {
+	group *ast.CommentGroup
+	rules map[string]issue.SuppressionInfo
 }
 
 // astVisitor implements ast.Visitor for per-file rule checking and issue collection.
@@ -922,8 +937,7 @@ func (v *astVisitor) activeRuleset() *RuleSet {
 }
 
 func (v *astVisitor) Visit(n ast.Node) ast.Visitor {
-	switch i := n.(type) {
-	case *ast.File:
+	if i, ok := n.(*ast.File); ok {
 		v.context.Imports.TrackFile(i)
 	}
 
@@ -960,8 +974,7 @@ func adjustedFilename(file *token.File, pos token.Pos) string {
 
 // updateIgnoredRulesForNode parses comments for a specific node and updates ignored rules.
 func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
-	ignoredRules, group := v.ignore(n)
-	if len(ignoredRules) > 0 {
+	for _, suppression := range v.ignore(n) {
 		if v.context.Ignores == nil {
 			v.context.Ignores = newIgnores()
 		}
@@ -969,39 +982,31 @@ func (v *astVisitor) updateIgnoredRulesForNode(n ast.Node) {
 		// Calculate the range to include both the node and the comment group
 		// This handles cases where the comment is associated with a subsequent node
 		// but we still want to ignore the line where the comment is located.
-		startPos := n.Pos()
-		endPos := n.End()
-		if group != nil {
-			if group.Pos() < startPos {
-				startPos = group.Pos()
-			}
-			if group.End() > endPos {
-				endPos = group.End()
-			}
-		}
+		startPos := min(n.Pos(), suppression.group.Pos())
+		endPos := max(n.End(), suppression.group.End())
 
 		startLine := v.context.FileSet.File(startPos).Line(startPos)
 		endLine := v.context.FileSet.File(endPos).Line(endPos)
 		line := strconv.Itoa(startLine)
 		if startLine != endLine {
-			line = fmt.Sprintf("%d-%d", startLine, endLine)
+			line += "-" + strconv.Itoa(endLine)
 		}
 		v.context.Ignores.add(
 			adjustedFilename(v.context.FileSet.File(startPos), startPos),
 			line,
-			ignoredRules,
+			suppression.rules,
 		)
 	}
 }
 
-// ignore checks if a node is tagged with a nosec comment and returns the suppressed rules.
-func (v *astVisitor) ignore(n ast.Node) (map[string]issue.SuppressionInfo, *ast.CommentGroup) {
+// ignore returns the rules suppressed by each nosec directive in the comments of a node.
+func (v *astVisitor) ignore(n ast.Node) []noSecSuppression {
 	if v.ignoreNosec {
-		return nil, nil
+		return nil
 	}
 	groups, ok := v.context.Comments[n]
 	if !ok {
-		return nil, nil
+		return nil
 	}
 
 	noSecDefaultTag, err := v.gosec.config.GetGlobal(Nosec)
@@ -1020,11 +1025,9 @@ func (v *astVisitor) ignore(n ast.Node) (map[string]issue.SuppressionInfo, *ast.
 	requireRules, _ := v.gosec.config.IsGlobalEnabled(NoSecRequireRules)
 	requireJustification, _ := v.gosec.config.IsGlobalEnabled(NoSecRequireJustification)
 
-	for _, group := range groups {
-		found, args := findNoSecDirective(group, noSecDefaultTag, noSecAlternativeTag)
-		if !found {
-			continue
-		}
+	var suppressions []noSecSuppression
+	for _, d := range findNoSecDirectives(groups, noSecDefaultTag, noSecAlternativeTag) {
+		group, args := d.group, d.args
 		v.stats.NumNosec++
 
 		justification := ""
@@ -1079,11 +1082,15 @@ func (v *astVisitor) ignore(n ast.Node) (map[string]issue.SuppressionInfo, *ast.
 		}
 
 		if naked {
+			// A naked directive does not widen the rule list of an earlier one.
+			if len(suppressions) > 0 {
+				continue
+			}
 			ignores[aliasOfAllRules] = suppression
 		}
-		return ignores, group
+		suppressions = append(suppressions, noSecSuppression{group: group, rules: ignores})
 	}
-	return nil, nil
+	return suppressions
 }
 
 // reportInvalidDirective records an error for a malformed nosec directive so
@@ -1124,7 +1131,7 @@ func getSuppressions(ignores ignores, file, line, ruleID string, ruleset RuleSet
 	generalSuppressions, generalIgnored := ignoredRules[aliasOfAllRules]
 	ruleSuppressions, ruleIgnored := ignoredRules[ruleID]
 	ignored := generalIgnored || ruleIgnored
-	suppressions := append(generalSuppressions, ruleSuppressions...)
+	suppressions := slices.Concat(generalSuppressions, ruleSuppressions)
 
 	// Track external suppressions of this rule.
 	if ruleset.IsRuleSuppressed(ruleID) || analyzerSet.IsSuppressed(ruleID) {

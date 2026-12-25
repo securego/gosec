@@ -317,4 +317,134 @@ func main() {
 	fmt.Println(len(data))
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"bytes"
+	"compress/flate"
+	"fmt"
+	"io"
+)
+
+func main() {
+	var buf bytes.Buffer
+	data, err := io.ReadAll(flate.NewReader(&buf))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(len(data))
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"compress/bzip2"
+	"io"
+	"os"
+)
+
+func main() {
+	_, err := io.Copy(os.Stdout, bzip2.NewReader(os.Stdin))
+	if err != nil {
+		panic(err)
+	}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"bytes"
+	"compress/flate"
+	"fmt"
+	"io"
+)
+
+func main() {
+	var buf bytes.Buffer
+	data, err := io.ReadAll(io.LimitReader(flate.NewReader(&buf), 1<<20))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(len(data))
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// Decompression readers wrapped in readers that do not limit the size
+package main
+
+import (
+	"bufio"
+	"compress/gzip"
+	"crypto/sha256"
+	"io"
+	"os"
+)
+
+func main() {
+	gz, err := gzip.NewReader(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	_, _ = io.ReadAll(bufio.NewReader(gz))
+	_, _ = io.Copy(os.Stdout, io.TeeReader(gz, sha256.New()))
+	br := bufio.NewReaderSize(gz, 1<<16)
+	_, _ = io.Copy(os.Stdout, br)
+	_, _ = io.Copy(os.Stdout, (gz))
+}
+`}, 4, gosec.NewConfig()},
+	{[]string{`
+// Files opened by name from a zip archive
+package main
+
+import (
+	"archive/zip"
+	"io"
+	"os"
+)
+
+func dump(r *zip.Reader) {
+	f, err := r.Open("a.txt")
+	if err != nil {
+		panic(err)
+	}
+	_, _ = io.Copy(os.Stdout, f)
+}
+
+func main() {
+	rc, err := zip.OpenReader("a.zip")
+	if err != nil {
+		panic(err)
+	}
+	f, err := rc.Open("b.txt")
+	if err != nil {
+		panic(err)
+	}
+	_, _ = io.ReadAll(f)
+	dump(&rc.Reader)
+}
+`}, 2, gosec.NewConfig()},
+	{[]string{`
+// Buffered readers with a limited or uncompressed source (no issue)
+package main
+
+import (
+	"bufio"
+	"compress/gzip"
+	"io"
+	"os"
+)
+
+func main() {
+	gz, err := gzip.NewReader(bufio.NewReader(os.Stdin))
+	if err != nil {
+		panic(err)
+	}
+	_, _ = io.ReadAll(bufio.NewReader(io.LimitReader(gz, 1<<20)))
+	br := bufio.NewReader(os.Stdin)
+	_, _ = io.Copy(os.Stdout, br)
+}
+`}, 0, gosec.NewConfig()},
 }

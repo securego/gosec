@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -47,8 +48,8 @@ func isLiteLLMModel(model string) bool {
 // or litellm:<model>. An empty name means: use a model the proxy lists.
 func parseLiteLLMModel(model string) string {
 	for _, prefix := range []string{"litellm/", "litellm:"} {
-		if strings.HasPrefix(model, prefix) {
-			return strings.TrimSpace(strings.TrimPrefix(model, prefix))
+		if after, ok := strings.CutPrefix(model, prefix); ok {
+			return strings.TrimSpace(after)
 		}
 	}
 	return ""
@@ -137,7 +138,11 @@ func listLiteLLMModels(ctx context.Context, httpClient *http.Client, baseURL, ap
 	if err != nil {
 		return nil, fmt.Errorf("listing litellm models: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Debug("closing LiteLLM model list response", "error", err)
+		}
+	}()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
@@ -200,8 +205,7 @@ func (l *liteLLMWrapper) GenerateSolution(ctx context.Context, prompt string) (s
 		},
 	})
 	if err != nil {
-		var apiErr *openai.Error
-		if errors.As(err, &apiErr) {
+		if apiErr, ok := errors.AsType[*openai.Error](err); ok {
 			return "", fmt.Errorf("generating autofix with litellm model %q: %d %s", l.model, apiErr.StatusCode, apiErr.Message)
 		}
 		return "", fmt.Errorf("generating autofix with litellm model %q: %w", l.model, err)

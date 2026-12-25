@@ -249,10 +249,10 @@ func (a *Analyzer) SetCallGraph(cg *callgraph.Graph) {
 func New(config *Config) *Analyzer {
 	a := &Analyzer{
 		config:     config,
-		sources:    make(map[string]Source),
+		sources:    make(map[string]Source, len(config.Sources)),
 		funcSrcs:   make(map[string]Source),
-		sinks:      make(map[string]Sink),
-		sanitizers: make(map[string]struct{}),
+		sinks:      make(map[string]Sink, len(config.Sinks)),
+		sanitizers: make(map[string]struct{}, len(config.Sanitizers)),
 	}
 
 	// Index sources for fast lookup, separating type sources from function sources
@@ -363,41 +363,47 @@ func (a *Analyzer) analyzeFunctionSinks(fn *ssa.Function) []Result {
 				continue
 			}
 
-			// Apply ArgTypeGuards: skip this sink if argument type constraints
-			// are not satisfied (e.g. writer is not http.ResponseWriter).
-			if !guardsSatisfied(call.Call.Args, sink, a.prog) {
-				continue
-			}
+			results = a.checkSink(results, fn, call, sink)
+		}
+	}
+	return results
+}
 
-			// Determine which arguments to check for taint
-			var argsToCheck []ssa.Value
+func (a *Analyzer) checkSink(results []Result, fn *ssa.Function, call *ssa.Call, sink Sink) []Result {
+	// Apply ArgTypeGuards: skip this sink if argument type constraints
+	// are not satisfied (e.g. writer is not http.ResponseWriter).
+	if !guardsSatisfied(call.Call.Args, sink, a.prog) {
+		return results
+	}
 
-			if len(sink.CheckArgs) > 0 {
-				// Sink specifies which argument positions to check
-				for _, idx := range sink.CheckArgs {
-					if idx < len(call.Call.Args) {
-						argsToCheck = append(argsToCheck, call.Call.Args[idx])
-					}
-				}
-			} else {
-				// No CheckArgs specified: check all arguments
-				argsToCheck = call.Call.Args
-			}
+	// Determine which arguments to check for taint
+	var argsToCheck []ssa.Value
 
-			// Check if any of the specified arguments are tainted
-			for _, arg := range argsToCheck {
-				if sink.IsArgSafe != nil && sink.IsArgSafe(arg) {
-					continue
-				}
-				if a.isTainted(arg, fn, make(map[ssa.Value]bool), 0) {
-					results = append(results, Result{
-						Sink:    sink,
-						SinkPos: call.Pos(),
-						Path:    a.buildPath(fn),
-					})
-					break
-				}
+	if len(sink.CheckArgs) > 0 {
+		// Sink specifies which argument positions to check
+		argsToCheck = make([]ssa.Value, 0, len(sink.CheckArgs))
+		for _, idx := range sink.CheckArgs {
+			if idx < len(call.Call.Args) {
+				argsToCheck = append(argsToCheck, call.Call.Args[idx])
 			}
+		}
+	} else {
+		// No CheckArgs specified: check all arguments
+		argsToCheck = call.Call.Args
+	}
+
+	// Check if any of the specified arguments are tainted
+	for _, arg := range argsToCheck {
+		if sink.IsArgSafe != nil && sink.IsArgSafe(arg) {
+			continue
+		}
+		if a.isTainted(arg, fn, make(map[ssa.Value]bool), 0) {
+			results = append(results, Result{
+				Sink:    sink,
+				SinkPos: call.Pos(),
+				Path:    a.buildPath(fn),
+			})
+			break
 		}
 	}
 
@@ -1403,7 +1409,7 @@ func (a *Analyzer) doTaintedArgsFlowToReturn(call *ssa.Call, callee *ssa.Functio
 	}
 
 	// Build a set of callee parameters that correspond to tainted caller args
-	taintedParams := make(map[*ssa.Parameter]bool)
+	taintedParams := make(map[*ssa.Parameter]bool, len(taintedArgIndices))
 	for _, idx := range taintedArgIndices {
 		if idx < len(callee.Params) {
 			taintedParams[callee.Params[idx]] = true

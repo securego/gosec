@@ -207,10 +207,8 @@ func (s *sshCallbackState) analyzeCallback(cb callbackInfo) *issue.Issue {
 	}
 
 	// Flag as vulnerable
-	return newIssue(
-		s.Pass.Analyzer.Name,
+	return newIssue(s.Pass,
 		defaultSSHCallbackIssueDescription,
-		s.Pass.Fset,
 		cb.storeInstr.Pos(),
 		issue.High,
 		issue.High,

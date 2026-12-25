@@ -54,6 +54,10 @@ func SQLInjection() taint.Config {
 			{Package: "database/sql", Receiver: "Tx", Method: "ExecContext", Pointer: true, CheckArgs: []int{2}},
 			{Package: "database/sql", Receiver: "Tx", Method: "Prepare", Pointer: true, CheckArgs: []int{1}},
 			{Package: "database/sql", Receiver: "Tx", Method: "PrepareContext", Pointer: true, CheckArgs: []int{2}},
+			{Package: "database/sql", Receiver: "Conn", Method: "QueryContext", Pointer: true, CheckArgs: []int{2}},
+			{Package: "database/sql", Receiver: "Conn", Method: "QueryRowContext", Pointer: true, CheckArgs: []int{2}},
+			{Package: "database/sql", Receiver: "Conn", Method: "ExecContext", Pointer: true, CheckArgs: []int{2}},
+			{Package: "database/sql", Receiver: "Conn", Method: "PrepareContext", Pointer: true, CheckArgs: []int{2}},
 		},
 		Sanitizers: []taint.Sanitizer{
 			// No stdlib sanitizers for SQL — use parameterized queries instead.

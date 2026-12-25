@@ -15,6 +15,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -183,7 +184,7 @@ Use "*" to exclude all rules for a path: "scripts/.*:*"`)
 	flagAiAPIKey = flag.String("ai-api-key", "", "Key to access the AI API")
 
 	// base URL for AI API (optional, for OpenAI-compatible APIs)
-	flagAiBaseURL = flag.String("ai-base-url", "", "Base URL for AI API (e.g., for OpenAI-compatible services)")
+	flagAiBaseURL = flag.String("ai-base-url", "", "Base URL for AI API (e.g., for a gateway, proxy or OpenAI-compatible service)")
 
 	// skip SSL verification for AI API
 	flagAiSkipSSL = flag.Bool("ai-skip-ssl", false, "Skip SSL certificate verification for AI API")
@@ -233,8 +234,8 @@ func loadConfig(configFile string) (gosec.Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer file.Close() // #nosec G307
-		if _, err := config.ReadFrom(file); err != nil {
+		_, readErr := config.ReadFrom(file)
+		if err := errors.Join(readErr, file.Close()); err != nil {
 			return nil, err
 		}
 	}
@@ -269,7 +270,7 @@ func loadConfig(configFile string) (gosec.Config, error) {
 
 func splitRuleIDs(raw string) []string {
 	var ids []string
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		if id := strings.TrimSpace(part); id != "" {
 			ids = append(ids, id)
 		}
@@ -314,7 +315,7 @@ func loadAnalyzers(include, exclude string) *analyzers.AnalyzerList {
 }
 
 func getRootPaths(paths []string) ([]string, error) {
-	rootPaths := make([]string, 0)
+	rootPaths := make([]string, 0, len(paths))
 	for _, path := range paths {
 		rootPath, err := gosec.RootPath(path)
 		if err != nil {
@@ -343,8 +344,8 @@ func saveReport(filename, format string, rootPaths []string, reportInfo *gosec.R
 	if err != nil {
 		return err
 	}
-	defer outfile.Close() // #nosec G307
-	return report.CreateReport(outfile, format, false, rootPaths, reportInfo)
+	err = report.CreateReport(outfile, format, false, rootPaths, reportInfo)
+	return errors.Join(err, outfile.Close())
 }
 
 func convertToScore(value string) (issue.Score, error) {
@@ -362,7 +363,11 @@ func convertToScore(value string) (issue.Score, error) {
 }
 
 func filterIssues(issues []*issue.Issue, severity issue.Score, confidence issue.Score) ([]*issue.Issue, int) {
-	result := make([]*issue.Issue, 0)
+	capacity := 0
+	if severity == issue.Low && confidence == issue.Low {
+		capacity = len(issues)
+	}
+	result := make([]*issue.Issue, 0, capacity)
 	trueIssues := 0
 	for _, issue := range issues {
 		if issue.Severity >= severity && issue.Confidence >= confidence {
@@ -458,7 +463,11 @@ func run() int {
 			log.Printf("failed to create log file: %v", err)
 			return exitFailure
 		}
-		defer logWriter.Close() // #nosec
+		defer func() {
+			if err := logWriter.Close(); err != nil {
+				log.Printf("failed to close log file: %v", err)
+			}
+		}()
 	}
 
 	if *flagQuiet || *flagTerse {
@@ -602,8 +611,8 @@ func run() int {
 		metrics.NumFound = trueIssues
 	}
 
-	// Exit quietly if nothing was found
-	if len(issues) == 0 && *flagQuiet {
+	// Exit quietly if nothing was found and there were no errors
+	if len(issues) == 0 && len(errors) == 0 && *flagQuiet {
 		return exitSuccess
 	}
 

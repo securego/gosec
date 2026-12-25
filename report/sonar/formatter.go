@@ -24,7 +24,7 @@ func GenerateReport(rootPaths []string, data *gosec.ReportInfo) (*Report, error)
 	ruleDefinitions := rules.Generate(false).Rules
 	ruleIndex := make(map[string]*Rule)
 
-	for _, issue := range data.Issues {
+	for i, issue := range data.Issues {
 		sonarFilePath := parseFilePath(issue, rootPaths)
 
 		if sonarFilePath == "" {
@@ -58,6 +58,9 @@ func GenerateReport(rootPaths []string, data *gosec.ReportInfo) (*Report, error)
 			si.Rules = append(si.Rules, newRule)
 		}
 
+		if len(si.Issues) == 0 {
+			si.Issues = make([]*Issue, 0, len(data.Issues)-i)
+		}
 		s := NewIssue(issue.RuleID, primaryLocation, EffortMinutes)
 		si.Issues = append(si.Issues, s)
 	}
@@ -82,14 +85,15 @@ func parseFilePath(issue *issue.Issue, rootPaths []string) string {
 }
 
 func parseTextRange(issue *issue.Issue) (*TextRange, error) {
-	lines := strings.Split(issue.Line, "-")
-	startLine, err := strconv.Atoi(lines[0])
+	start, rest, ranged := strings.Cut(issue.Line, "-")
+	startLine, err := strconv.Atoi(start)
 	if err != nil {
 		return nil, err
 	}
 	endLine := startLine
-	if len(lines) > 1 {
-		endLine, err = strconv.Atoi(lines[1])
+	if ranged {
+		end, _, _ := strings.Cut(rest, "-")
+		endLine, err = strconv.Atoi(end)
 		if err != nil {
 			return nil, err
 		}

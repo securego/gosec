@@ -1,3 +1,4 @@
+// Package csv writes gosec findings in CSV format.
 package csv
 
 import (

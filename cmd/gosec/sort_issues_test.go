@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -8,6 +9,33 @@ import (
 
 	"github.com/securego/gosec/v2/issue"
 )
+
+func BenchmarkSortIssues(b *testing.B) {
+	for _, name := range []string{"MixedKeys", "LineOnly"} {
+		b.Run(name, func(b *testing.B) {
+			input := make([]*issue.Issue, 1000)
+			for i := range input {
+				n := i*397%len(input) + 1
+				item := &issue.Issue{Line: strconv.Itoa(n)}
+				if n%2 == 0 {
+					item.Line += "-" + strconv.Itoa(n+2)
+				}
+				if name == "MixedKeys" {
+					item.Severity = issue.Score(n % 3)
+					item.What = "warning " + strconv.Itoa(n%7)
+					item.File = "file" + strconv.Itoa(n%23) + ".go"
+				}
+				input[i] = item
+			}
+			work := make([]*issue.Issue, len(input))
+			b.ReportAllocs()
+			for b.Loop() {
+				copy(work, input)
+				sortIssues(work)
+			}
+		})
+	}
+}
 
 var defaultIssue = issue.Issue{
 	File:       "/home/src/project/test.go",

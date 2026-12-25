@@ -1,4 +1,4 @@
-// testutils/g117_samples.go
+// Package testutils provides sample programs and helpers for testing gosec.
 package testutils
 
 import "github.com/securego/gosec/v2"

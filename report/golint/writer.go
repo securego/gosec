@@ -1,3 +1,4 @@
+// Package golint writes gosec findings in golint format.
 package golint
 
 import (
@@ -20,8 +21,7 @@ func WriteReport(w io.Writer, data *gosec.ReportInfo) error {
 		}
 
 		// issue.Line uses "start-end" format for multiple line detection.
-		lines := strings.Split(issue.Line, "-")
-		start := lines[0]
+		start, _, _ := strings.Cut(issue.Line, "-")
 
 		_, err := fmt.Fprintf(w, "%s:%s:%s: %s (Rule:%s, Severity:%s, Confidence:%s)\n",
 			issue.File,

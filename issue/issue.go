@@ -12,17 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Package issue represents security findings and their source locations.
 package issue
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
-	"fmt"
 	"go/ast"
 	"go/token"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/securego/gosec/v2/cwe"
 )
@@ -146,7 +146,7 @@ type SuppressionInfo struct {
 
 // FileLocation point out the file path and line number in file
 func (i *Issue) FileLocation() string {
-	return fmt.Sprintf("%s:%s", i.File, i.Line)
+	return i.File + ":" + i.Line
 }
 
 // MetaData is embedded in all gosec rules. The Severity, Confidence and What message
@@ -195,7 +195,8 @@ func (c Score) String() string {
 // CodeSnippet extracts a code snippet based on the ast reference
 func CodeSnippet(file *os.File, start int64, end int64) (string, error) {
 	var pos int64
-	var buf bytes.Buffer
+	var buf strings.Builder
+	var digits [20]byte
 	scanner := bufio.NewScanner(file)
 	scanner.Split(bufio.ScanLines)
 	for scanner.Scan() {
@@ -203,8 +204,10 @@ func CodeSnippet(file *os.File, start int64, end int64) (string, error) {
 		if pos > end {
 			break
 		} else if pos >= start && pos <= end {
-			code := fmt.Sprintf("%d: %s\n", pos, scanner.Text())
-			buf.WriteString(code)
+			buf.Write(strconv.AppendInt(digits[:0], pos, 10))
+			buf.WriteString(": ")
+			buf.Write(scanner.Bytes())
+			buf.WriteByte('\n')
 		}
 	}
 	return buf.String(), nil
@@ -225,6 +228,11 @@ func codeSnippetEndLine(node ast.Node, fobj *token.File) int64 {
 
 // New creates a new Issue
 func New(fobj *token.File, node ast.Node, ruleID, desc string, severity, confidence Score) *Issue {
+	return (*SnippetCache)(nil).New(fobj, node, ruleID, desc, severity, confidence)
+}
+
+// New builds an AST finding using the cached source when available.
+func (c *SnippetCache) New(fobj *token.File, node ast.Node, ruleID, desc string, severity, confidence Score) *Issue {
 	// Position applies //line directives, so code cgo or a generator rewrote is reported at the
 	// line of the file it came from, as go vet reports it.
 	name := fobj.Name()
@@ -244,20 +252,9 @@ func New(fobj *token.File, node ast.Node, ruleID, desc string, severity, confide
 		col = strconv.Itoa(fobj.Position(node.Pos()).Column)
 	}
 
-	var code string
-	if node == nil {
-		code = "invalid AST node provided"
-	}
-	// The snippet comes from the file that was parsed, at its own lines, never from the file a //line
-	// directive names: a directive is part of the scanned code and can name any path.
-	if file, err := os.Open(fobj.Name()); err == nil && node != nil {
-		defer file.Close() // #nosec
-		s := codeSnippetStartLine(node, fobj)
-		e := codeSnippetEndLine(node, fobj)
-		code, err = CodeSnippet(file, s, e)
-		if err != nil {
-			code = err.Error()
-		}
+	code := "invalid AST node provided"
+	if node != nil {
+		code = c.snippet(fobj, codeSnippetStartLine(node, fobj), codeSnippetEndLine(node, fobj))
 	}
 
 	return &Issue{
@@ -284,7 +281,7 @@ func GetLine(fobj *token.File, node ast.Node) string {
 	start, end := fobj.Position(node.Pos()).Line, fobj.Position(node.End()).Line
 	line := strconv.Itoa(start)
 	if start != end {
-		line = fmt.Sprintf("%d-%d", start, end)
+		line += "-" + strconv.Itoa(end)
 	}
 	return line
 }

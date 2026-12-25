@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func TestMakeAnalyzerRunnerReturnsErrorWithoutSSA(t *testing.T) {
 	rule := &RuleInfo{ID: "T001", Description: "desc", Severity: "HIGH"}
 	runner := makeAnalyzerRunner(rule, &Config{})
 
-	pass := &analysis.Pass{ResultOf: map[*analysis.Analyzer]interface{}{}}
+	pass := &analysis.Pass{ResultOf: map[*analysis.Analyzer]any{}}
 	if _, err := runner(pass); err == nil {
 		t.Fatalf("expected error when SSA result is missing")
 	}
@@ -42,7 +43,7 @@ func TestMakeAnalyzerRunnerReturnsNilWhenNoSourceFunctions(t *testing.T) {
 	runner := makeAnalyzerRunner(rule, &Config{})
 
 	pass := &analysis.Pass{
-		ResultOf: map[*analysis.Analyzer]interface{}{
+		ResultOf: map[*analysis.Analyzer]any{
 			buildssa.Analyzer: &ssautil.SSAAnalyzerResult{SSA: &buildssa.SSA{}},
 		},
 	}
@@ -72,7 +73,7 @@ func TestNewIssuePopulatesFields(t *testing.T) {
 		t.Fatalf("failed to parse source: %v", err)
 	}
 
-	iss := newIssue("T001", "taint finding", fset, parsed.Package, issue.High, issue.High)
+	iss := new(issue.SnippetCache).At("T001", "taint finding", fset, parsed.Package, issue.High, issue.High)
 	if iss.RuleID != "T001" {
 		t.Fatalf("unexpected rule id: %s", iss.RuleID)
 	}
@@ -140,7 +141,7 @@ func TestIssueCodeSnippetReadsSource(t *testing.T) {
 		t.Fatalf("failed to parse source: %v", err)
 	}
 
-	snippet := issueCodeSnippet(fset, parsed.Package)
+	snippet := new(issue.SnippetCache).At("T001", "desc", fset, parsed.Package, issue.High, issue.High).Code
 	if snippet == "" {
 		t.Fatalf("expected non-empty snippet")
 	}
@@ -235,7 +236,7 @@ func TestIsContextTypeRejectsNonContextTypes(t *testing.T) {
 func TestNewIssueReturnsEmptyWhenPositionCannotBeResolved(t *testing.T) {
 	t.Parallel()
 
-	iss := newIssue("T001", "desc", token.NewFileSet(), token.NoPos, issue.High, issue.High)
+	iss := new(issue.SnippetCache).At("T001", "desc", token.NewFileSet(), token.NoPos, issue.High, issue.High)
 	if iss.RuleID != "" || iss.File != "" {
 		t.Fatalf("expected empty issue for unresolved position, got %+v", iss)
 	}
@@ -489,27 +490,28 @@ func f(w W)                               { w.Write([]byte("hello")) }
 func buildManySinkCallsFixture(tb testing.TB) (*ssa.Program, []*ssa.Function) {
 	tb.Helper()
 
-	src := `package p
+	var src strings.Builder
+	src.WriteString(`package p
 
 type W interface{ Write([]byte) (int, error) }
-`
+`)
 	// Generate 20 concrete implementations of W to inflate CHA edges.
-	for i := 0; i < 20; i++ {
-		src += fmt.Sprintf(`
+	for i := range 20 {
+		fmt.Fprintf(&src, `
 type Impl%d struct{}
 func (x *Impl%d) Write(p []byte) (int, error) { return len(p), nil }
 `, i, i)
 	}
 
 	// Generate 20 functions, each calling w.Write with a variable arg (potential sink).
-	for i := 0; i < 20; i++ {
-		src += fmt.Sprintf(`
+	for i := range 20 {
+		fmt.Fprintf(&src, `
 func caller%d(w W, data []byte) { w.Write(data) }
 `, i)
 	}
 
 	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, "p.go", src, 0)
+	parsed, err := parser.ParseFile(fset, "p.go", src.String(), 0)
 	if err != nil {
 		tb.Fatalf("parse: %v", err)
 	}
@@ -530,8 +532,8 @@ func caller%d(w W, data []byte) { w.Write(data) }
 	prog.Build()
 
 	// Collect all caller* functions as analysis targets.
-	var srcFuncs []*ssa.Function
-	for i := 0; i < 20; i++ {
+	srcFuncs := make([]*ssa.Function, 0, 20)
+	for i := range 20 {
 		fn := ssaPkg.Func(fmt.Sprintf("caller%d", i))
 		if fn == nil {
 			tb.Fatalf("SSA function caller%d not found", i)
@@ -552,27 +554,28 @@ const wideCallerCount = 600
 func buildWideCallerTaintFixture(tb testing.TB, fillerCount int, includeTainted bool) (*ssa.Program, *ssa.Function) {
 	tb.Helper()
 
-	src := `package p
+	var src strings.Builder
+	src.WriteString(`package p
 
 type Request struct{ Path string }
 
 func sink(message string) {}
 
 func logIt(message string) { sink(message) }
-`
+`)
 	if includeTainted {
-		src += "\nfunc aTainted(r *Request) { logIt(r.Path) }\n"
+		src.WriteString("\nfunc aTainted(r *Request) { logIt(r.Path) }\n")
 	}
-	for i := 0; i < fillerCount; i++ {
+	for i := range fillerCount {
 		if i == 0 {
-			src += fmt.Sprintf("func filler%d() { logIt(\"static %d\"); logIt(\"static duplicate %d\") }\n", i, i, i)
+			fmt.Fprintf(&src, "func filler%d() { logIt(\"static %d\"); logIt(\"static duplicate %d\") }\n", i, i, i)
 			continue
 		}
-		src += fmt.Sprintf("func filler%d() { logIt(\"static %d\") }\n", i, i)
+		fmt.Fprintf(&src, "func filler%d() { logIt(\"static %d\") }\n", i, i)
 	}
 
 	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, "p.go", src, 0)
+	parsed, err := parser.ParseFile(fset, "p.go", src.String(), 0)
 	if err != nil {
 		tb.Fatalf("parse: %v", err)
 	}
@@ -745,14 +748,11 @@ func TestTaintAnalysisFindsTaintedCallerBelowCapRegardlessOfEdgeOrder(t *testing
 	node.In = append(node.In[:taintedIndex], node.In[taintedIndex+1:]...)
 	node.In = append(node.In, taintedEdge)
 
-	orders := [][]*callgraph.Edge{
-		append([]*callgraph.Edge(nil), node.In...),
-	}
 	reversed := append([]*callgraph.Edge(nil), node.In...)
 	for i, j := 0, len(reversed)-1; i < j; i, j = i+1, j-1 {
 		reversed[i], reversed[j] = reversed[j], reversed[i]
 	}
-	orders = append(orders, reversed)
+	orders := [][]*callgraph.Edge{node.In, reversed}
 
 	for i, order := range orders {
 		node.In = append([]*callgraph.Edge(nil), order...)

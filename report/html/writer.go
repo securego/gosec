@@ -1,3 +1,4 @@
+// Package html writes gosec findings in HTML format.
 package html
 
 import (
