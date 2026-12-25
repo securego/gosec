@@ -67,6 +67,28 @@ func XSS() taint.Config {
 				CheckArgs:     []int{1},
 				ArgTypeGuards: map[int]string{0: "net/http.ResponseWriter"},
 			},
+			// text/template does not auto-escape: tainted data executed into
+			// an HTTP response reaches the browser as-is. Args[0] is the
+			// receiver, Args[1] the writer (guarded to ResponseWriter, so
+			// rendering to a file or stdout stays clean), and the last
+			// argument is the data. html/template is deliberately absent
+			// because it auto-escapes.
+			{
+				Package:       "text/template",
+				Receiver:      "Template",
+				Method:        "Execute",
+				Pointer:       true,
+				CheckArgs:     []int{2},
+				ArgTypeGuards: map[int]string{1: "net/http.ResponseWriter"},
+			},
+			{
+				Package:       "text/template",
+				Receiver:      "Template",
+				Method:        "ExecuteTemplate",
+				Pointer:       true,
+				CheckArgs:     []int{3},
+				ArgTypeGuards: map[int]string{1: "net/http.ResponseWriter"},
+			},
 			// Template functions that unsafely inject untrusted content
 			{Package: "html/template", Method: "HTML"},
 			{Package: "html/template", Method: "HTMLAttr"},

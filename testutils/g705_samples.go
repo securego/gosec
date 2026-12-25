@@ -194,4 +194,69 @@ func main() {
 	_ = http.ListenAndServe(":8080", nil)
 }
 `}, 1, gosec.NewConfig()},
+
+	// Positive: text/template does not auto-escape, so tainted data
+	// executed into an HTTP response is XSS.
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"text/template"
+)
+
+var tmpl = template.Must(template.New("page").Parse("<h1>Hello {{.}}</h1>"))
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	tmpl.Execute(w, name)
+}
+`}, 1, gosec.NewConfig()},
+	// Positive: text/template ExecuteTemplate with tainted data.
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"text/template"
+)
+
+var tmpl = template.Must(template.New("page").Parse("{{define \"page\"}}<h1>Hello {{.}}</h1>{{end}}"))
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	name := r.FormValue("name")
+	tmpl.ExecuteTemplate(w, "page", name)
+}
+`}, 1, gosec.NewConfig()},
+	// Negative: html/template auto-escapes the same data.
+	{[]string{`
+package main
+
+import (
+	"html/template"
+	"net/http"
+)
+
+var tmpl = template.Must(template.New("page").Parse("<h1>Hello {{.}}</h1>"))
+
+func handler(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	tmpl.Execute(w, name)
+}
+`}, 0, gosec.NewConfig()},
+	// Negative: text/template executed to a non-HTTP writer.
+	{[]string{`
+package main
+
+import (
+	"os"
+	"text/template"
+)
+
+var tmpl = template.Must(template.New("page").Parse("Hello {{.}}"))
+
+func main() {
+	tmpl.Execute(os.Stdout, os.Args[1])
+}
+`}, 0, gosec.NewConfig()},
 }
