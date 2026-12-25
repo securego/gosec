@@ -38,6 +38,9 @@ func CommandInjection() taint.Config {
 			{Package: "os/exec", Method: "Command"},
 			// CommandContext takes ctx first: name is arg 1, argv slice is arg 2.
 			{Package: "os/exec", Method: "CommandContext", CheckArgs: []int{1, 2}},
+			// golang.org/x/sys/execabs is a drop-in replacement for os/exec.
+			{Package: "golang.org/x/sys/execabs", Method: "Command"},
+			{Package: "golang.org/x/sys/execabs", Method: "CommandContext", CheckArgs: []int{1, 2}},
 			{Package: "os", Method: "StartProcess"},
 			{Package: "syscall", Method: "Exec"},
 			{Package: "syscall", Method: "ForkExec"},

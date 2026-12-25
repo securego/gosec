@@ -84,4 +84,43 @@ func contextAndTaintedName(r *http.Request) {
 	exec.CommandContext(r.Context(), bin, "--version").Run()
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"golang.org/x/sys/execabs"
+)
+
+func execabsTaintedArg(r *http.Request) {
+	filename := r.URL.Query().Get("file")
+	execabs.Command("cat", filename).Run()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"golang.org/x/sys/execabs"
+)
+
+func execabsTaintedName(r *http.Request) {
+	bin := r.URL.Query().Get("bin")
+	execabs.CommandContext(r.Context(), bin, "--version").Run()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"net/http"
+	"golang.org/x/sys/execabs"
+)
+
+func execabsContextSafe(r *http.Request) {
+	// Safe - ctx carries no argv; command and args are constants
+	execabs.CommandContext(r.Context(), "git", "rev-parse", "--show-toplevel").Run()
+}
+`}, 0, gosec.NewConfig()},
 }
