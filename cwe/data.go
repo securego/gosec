@@ -93,11 +93,6 @@ var idWeaknesses = map[string]*Weakness{
 		Description: "The software does not validate, or incorrectly validates, a certificate.",
 		Name:        "Improper Certificate Validation",
 	},
-	"310": {
-		ID:          "310",
-		Description: "Weaknesses in this category are related to the design and implementation of data confidentiality and integrity. Frequently these deal with the use of encoding techniques, encryption libraries, and hashing algorithms. The weaknesses in this category could lead to a degradation of the quality data if they are not addressed.",
-		Name:        "Cryptographic Issues",
-	},
 	"322": {
 		ID:          "322",
 		Description: "The software performs a key exchange with an actor without verifying the identity of that actor.",
@@ -133,10 +128,10 @@ var idWeaknesses = map[string]*Weakness{
 		Description: "The software checks the state of a resource before using that resource, but the resource's state can change between the check and the use in a way that invalidates the results of the check.",
 		Name:        "Time-of-check Time-of-use (TOCTOU) Race Condition",
 	},
-	"377": {
-		ID:          "377",
-		Description: "Creating and using insecure temporary files can leave application and system data vulnerable to attack.",
-		Name:        "Insecure Temporary File",
+	"379": {
+		ID:          "379",
+		Description: "The product creates a temporary file in a directory whose permissions allow unintended actors to determine the file's existence or otherwise access that file.",
+		Name:        "Creation of Temporary File in Directory with Insecure Permissions",
 	},
 	"400": {
 		ID:          "400",
