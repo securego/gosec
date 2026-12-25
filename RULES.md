@@ -101,7 +101,7 @@
 - G705 — XSS via taint analysis (**Taint**)
 - G706 — Log injection via taint analysis (**Taint**)
 - G707 — SMTP command/header injection via taint analysis (**Taint**)
-- G708 — Server-side template injection via `text/template` (**Taint**)
+- G708 — Server-side template injection via `text/template` and `html/template` (**Taint**)
 - G709 — Unsafe deserialization of untrusted data (**Taint**)
 - G710 — Open redirect via taint analysis (**Taint**)
 

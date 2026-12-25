@@ -85,7 +85,7 @@ var (
 
 	SSTIRule = taint.RuleInfo{
 		ID:          "G708",
-		Description: "Server-side template injection via text/template",
+		Description: "Server-side template injection via text/template and html/template",
 		Severity:    "CRITICAL",
 		CWE:         "CWE-94",
 	}

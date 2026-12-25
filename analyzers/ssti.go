@@ -21,7 +21,7 @@ import (
 )
 
 // SSTI returns a configuration for detecting Server-Side Template Injection
-// vulnerabilities via text/template.
+// vulnerabilities via text/template and html/template.
 //
 // The text/template package performs NO auto-escaping and allows calling any
 // exported method on the data object passed to Execute. When user-controlled
@@ -49,6 +49,10 @@ func SSTI() taint.Config {
 			// CRITICAL: user input flows into the template string itself.
 			// Template.Parse takes a single string argument (the template text).
 			{Package: "text/template", Receiver: "Template", Method: "Parse", Pointer: true, CheckArgs: []int{1}},
+			// html/template auto-escaping protects rendered data, not the
+			// template text itself: a user-controlled template can still
+			// invoke methods and functions available to the template.
+			{Package: "html/template", Receiver: "Template", Method: "Parse", Pointer: true, CheckArgs: []int{1}},
 
 			// text/template.Must wraps Parse; arg[0] is the (*Template, error) pair
 			// but in practice the taint flows through the Parse call above.
