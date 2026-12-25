@@ -2,7 +2,7 @@ package testutils
 
 import "github.com/securego/gosec/v2"
 
-// SampleCodeG708 - Server-side template injection via text/template
+// SampleCodeG708 - Server-side template injection via text/template and html/template
 var SampleCodeG708 = []CodeSample{
 	// Positive: user input flows into Template.Parse (SSTI - critical)
 	{[]string{`
@@ -54,7 +54,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 }
 `}, 1, gosec.NewConfig()},
 
-	// Negative: html/template is safe (auto-escapes) — should NOT trigger
+	// Negative: html/template Execute is safe for rendered data (auto-escapes) — should NOT trigger
 	{[]string{`
 package main
 
@@ -103,4 +103,20 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	tmpl.Execute(w, safe)
 }
 `}, 0, gosec.NewConfig()},
+	// Positive: user input flows into html/template Template.Parse; auto-escaping
+	// protects rendered data, not user-controlled template text
+	{[]string{`
+package main
+
+import (
+	"html/template"
+	"net/http"
+)
+
+func htmlTemplateParse(r *http.Request) {
+	userTmpl := r.URL.Query().Get("tmpl")
+	t, _ := template.New("page").Parse(userTmpl)
+	_ = t
+}
+`}, 1, gosec.NewConfig()},
 }
