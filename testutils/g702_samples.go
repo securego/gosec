@@ -84,4 +84,119 @@ func contextAndTaintedName(r *http.Request) {
 	exec.CommandContext(r.Context(), bin, "--version").Run()
 }
 `}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"io"
+	"net/http"
+	"os/exec"
+)
+
+func runBody(w http.ResponseWriter, r *http.Request) {
+	// Unsafe - the command comes from the request body
+	body, _ := io.ReadAll(r.Body)
+	exec.Command("sh", "-c", string(body)).Run()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"bufio"
+	"net/http"
+	"os/exec"
+)
+
+func runBodyLine(w http.ResponseWriter, r *http.Request) {
+	// Unsafe - the command is a line of the request body
+	scanner := bufio.NewScanner(r.Body)
+	scanner.Scan()
+	exec.Command("sh", "-c", scanner.Text()).Run()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"io"
+	"net/http"
+	"os/exec"
+)
+
+func readBody(r *http.Request) string {
+	body, _ := io.ReadAll(r.Body)
+	return string(body)
+}
+
+func runBodyFromHelper(w http.ResponseWriter, r *http.Request) {
+	// Unsafe - a helper returns the request body
+	exec.Command("sh", "-c", readBody(r)).Run()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"io"
+	"net/http"
+	"os/exec"
+)
+
+type job struct {
+	name    string
+	command string
+}
+
+func newJob(r *http.Request) *job {
+	body, _ := io.ReadAll(r.Body)
+	return &job{name: "backup", command: string(body)}
+}
+
+func runJobCommand(w http.ResponseWriter, r *http.Request) {
+	// Unsafe - this field holds the request body
+	exec.Command("sh", "-c", newJob(r).command).Run()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"io"
+	"net/http"
+	"os/exec"
+)
+
+type job struct {
+	name    string
+	command string
+}
+
+func newJob(r *http.Request) *job {
+	body, _ := io.ReadAll(r.Body)
+	return &job{name: "backup", command: string(body)}
+}
+
+func runJobName(w http.ResponseWriter, r *http.Request) {
+	// Safe - this field is a constant
+	exec.Command("echo", newJob(r).name).Run()
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"io"
+	"net/http"
+	"os/exec"
+	"strings"
+)
+
+func runConstantReader(w http.ResponseWriter, r *http.Request) {
+	// Safe - the reader holds a constant, not the request body
+	var source io.ReadCloser = io.NopCloser(strings.NewReader("status"))
+	command, _ := io.ReadAll(source)
+	exec.Command("git", string(command)).Run()
+}
+`}, 0, gosec.NewConfig()},
 }
