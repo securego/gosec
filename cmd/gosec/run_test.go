@@ -91,6 +91,15 @@ func TestRun_FlagAfterPackageReturnsFailure(t *testing.T) {
 	}
 }
 
+func TestRun_InvalidExcludeDirReturnsFailure(t *testing.T) {
+	t.Parallel()
+
+	code := runInSubprocess(t, "invalid-exclude-dir")
+	if code != exitFailure {
+		t.Fatalf("unexpected exit code: got %d want %d", code, exitFailure)
+	}
+}
+
 func TestRun_RecursiveFlagReportsPathsRelativeToWorkingDir(t *testing.T) {
 	t.Parallel()
 
@@ -264,6 +273,8 @@ func TestRunHelperProcess(t *testing.T) {
 		os.Args = []string{"gosec", "/definitely/not/a/path"}
 	case "flag-after-package":
 		os.Args = []string{"gosec", ".", "-fmt=json"}
+	case "invalid-exclude-dir":
+		os.Args = []string{"gosec", "-exclude-dir=[invalid", "."}
 	case "recursive-quiet":
 		if err := os.Chdir(os.Getenv("GOSEC_RUN_DIR")); err != nil {
 			os.Exit(2)

@@ -118,6 +118,20 @@ var _ = Describe("Helpers", func() {
 			r = gosec.ExcludedDirsRegExp([]string{})
 			Expect(r).Should(BeEmpty())
 		})
+
+		It("should return an error from CompileExcludedDirsRegExp for invalid regexp", func() {
+			r, err := gosec.CompileExcludedDirsRegExp([]string{"[invalid"})
+			Expect(err).Should(HaveOccurred())
+			Expect(r).Should(BeNil())
+		})
+
+		It("should compile valid regexps with CompileExcludedDirsRegExp", func() {
+			r, err := gosec.CompileExcludedDirsRegExp([]string{"test", `test/generated`})
+			Expect(err).ShouldNot(HaveOccurred())
+			Expect(r).Should(HaveLen(2))
+			Expect(r[0].MatchString("/home/go/src/project/test/pkg")).Should(BeTrue())
+			Expect(r[1].MatchString("/home/go/src/project/test/generated")).Should(BeTrue())
+		})
 	})
 
 	Context("when getting call info", func() {
