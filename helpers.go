@@ -201,7 +201,10 @@ func getCallInfo(n ast.Node, ctx *Context) (string, string, error) {
 		case *ast.SelectorExpr:
 			switch expr := fn.X.(type) {
 			case *ast.Ident:
-				if expr.Obj != nil && expr.Obj.Kind == ast.Var {
+				// The parser resolves identifiers within a single file only, so ask
+				// the type checker about variables declared in another file.
+				_, isVar := ctx.Info.ObjectOf(expr).(*types.Var)
+				if isVar || expr.Obj != nil && expr.Obj.Kind == ast.Var {
 					t := ctx.Info.TypeOf(expr)
 					if t != nil {
 						return t.String(), fn.Sel.Name, nil

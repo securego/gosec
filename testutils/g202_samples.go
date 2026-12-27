@@ -1625,4 +1625,48 @@ func main() {
 	defer rows.Close()
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// Query run on a database handle declared in another file
+package main
+
+import (
+	"os"
+)
+
+func main() {
+	rows, err := db.Query("SELECT * FROM foo WHERE name = '" + os.Args[1] + "'")
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`, `
+package main
+
+import (
+	"database/sql"
+)
+
+var db *sql.DB
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Constant query run on a database handle declared in another file
+package main
+
+func main() {
+	rows, err := db.Query("SELECT * FROM foo WHERE name = '" + "bar" + "'")
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+}
+`, `
+package main
+
+import (
+	"database/sql"
+)
+
+var db *sql.DB
+`}, 0, gosec.NewConfig()},
 }
