@@ -39,18 +39,25 @@ func (r *traversal) matchCallExpr(assign *ast.CallExpr, ctx *gosec.Context) (*is
 
 // NewDirectoryTraversal attempts to find the use of http.Dir("/")
 func NewDirectoryTraversal(id string, conf gosec.Config) (gosec.Rule, []ast.Node) {
-	pattern := `http\.Dir\("\/"\)|http\.Dir\('\/'\)`
+	defaultPattern := `http\.Dir\("\/"\)|http\.Dir\('\/'\)`
+	var compiledPattern *regexp.Regexp
 	if val, ok := conf[id]; ok {
-		conf := val.(map[string]interface{})
-		if configPattern, ok := conf["pattern"]; ok {
-			if cfgPattern, ok := configPattern.(string); ok {
-				pattern = cfgPattern
+		if conf, ok := val.(map[string]interface{}); ok {
+			if configPattern, ok := conf["pattern"]; ok {
+				if cfgPattern, ok := configPattern.(string); ok {
+					if re, err := regexp.Compile(cfgPattern); err == nil {
+						compiledPattern = re
+					}
+				}
 			}
 		}
 	}
+	if compiledPattern == nil {
+		compiledPattern = regexp.MustCompile(defaultPattern)
+	}
 
 	return &traversal{
-		pattern:  regexp.MustCompile(pattern),
+		pattern:  compiledPattern,
 		MetaData: issue.NewMetaData(id, "Potential directory traversal", issue.Medium, issue.Medium),
 	}, []ast.Node{(*ast.CallExpr)(nil)}
 }
