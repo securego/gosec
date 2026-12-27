@@ -445,57 +445,64 @@ func (r *credentials) matchCompositeLit(lit *ast.CompositeLit, ctx *gosec.Contex
 // NewHardcodedCredentials attempts to find high entropy string constants being
 // assigned to variables that appear to be related to credentials.
 func NewHardcodedCredentials(id string, conf gosec.Config) (gosec.Rule, []ast.Node) {
-	pattern := `(?i)passwd|pass|password|pwd|secret|token|pw|apiKey|bearer|cred`
+	defaultPattern := `(?i)passwd|pass|password|pwd|secret|token|pw|apiKey|bearer|cred`
+	var compiledPattern *regexp.Regexp
 	entropyThreshold := 80.0
 	perCharThreshold := 3.0
 	ignoreEntropy := false
 	truncateString := 16
 	minEntropyLength := 8
 	if val, ok := conf[id]; ok {
-		conf := val.(map[string]interface{})
-		if configPattern, ok := conf["pattern"]; ok {
-			if cfgPattern, ok := configPattern.(string); ok {
-				pattern = cfgPattern
+		if conf, ok := val.(map[string]interface{}); ok {
+			if configPattern, ok := conf["pattern"]; ok {
+				if cfgPattern, ok := configPattern.(string); ok {
+					if re, err := regexp.Compile(cfgPattern); err == nil {
+						compiledPattern = re
+					}
+				}
 			}
-		}
 
-		if configIgnoreEntropy, ok := conf["ignore_entropy"]; ok {
-			if cfgIgnoreEntropy, ok := configIgnoreEntropy.(bool); ok {
-				ignoreEntropy = cfgIgnoreEntropy
-			}
-		}
-		if configEntropyThreshold, ok := conf["entropy_threshold"]; ok {
-			if cfgEntropyThreshold, ok := configEntropyThreshold.(string); ok {
-				if parsedNum, err := strconv.ParseFloat(cfgEntropyThreshold, 64); err == nil {
-					entropyThreshold = parsedNum
+			if configIgnoreEntropy, ok := conf["ignore_entropy"]; ok {
+				if cfgIgnoreEntropy, ok := configIgnoreEntropy.(bool); ok {
+					ignoreEntropy = cfgIgnoreEntropy
 				}
 			}
-		}
-		if configCharThreshold, ok := conf["per_char_threshold"]; ok {
-			if cfgCharThreshold, ok := configCharThreshold.(string); ok {
-				if parsedNum, err := strconv.ParseFloat(cfgCharThreshold, 64); err == nil {
-					perCharThreshold = parsedNum
+			if configEntropyThreshold, ok := conf["entropy_threshold"]; ok {
+				if cfgEntropyThreshold, ok := configEntropyThreshold.(string); ok {
+					if parsedNum, err := strconv.ParseFloat(cfgEntropyThreshold, 64); err == nil {
+						entropyThreshold = parsedNum
+					}
 				}
 			}
-		}
-		if configTruncate, ok := conf["truncate"]; ok {
-			if cfgTruncate, ok := configTruncate.(string); ok {
-				if parsedInt, err := strconv.Atoi(cfgTruncate); err == nil {
-					truncateString = parsedInt
+			if configCharThreshold, ok := conf["per_char_threshold"]; ok {
+				if cfgCharThreshold, ok := configCharThreshold.(string); ok {
+					if parsedNum, err := strconv.ParseFloat(cfgCharThreshold, 64); err == nil {
+						perCharThreshold = parsedNum
+					}
 				}
 			}
-		}
-		if configMinEntropyLength, ok := conf["min_entropy_length"]; ok {
-			if cfgMinEntropyLength, ok := configMinEntropyLength.(string); ok {
-				if parsedInt, err := strconv.Atoi(cfgMinEntropyLength); err == nil {
-					minEntropyLength = parsedInt
+			if configTruncate, ok := conf["truncate"]; ok {
+				if cfgTruncate, ok := configTruncate.(string); ok {
+					if parsedInt, err := strconv.Atoi(cfgTruncate); err == nil {
+						truncateString = parsedInt
+					}
+				}
+			}
+			if configMinEntropyLength, ok := conf["min_entropy_length"]; ok {
+				if cfgMinEntropyLength, ok := configMinEntropyLength.(string); ok {
+					if parsedInt, err := strconv.Atoi(cfgMinEntropyLength); err == nil {
+						minEntropyLength = parsedInt
+					}
 				}
 			}
 		}
 	}
+	if compiledPattern == nil {
+		compiledPattern = regexp.MustCompile(defaultPattern)
+	}
 
 	return &credentials{
-		pattern:          regexp.MustCompile(pattern),
+		pattern:          compiledPattern,
 		entropyThreshold: entropyThreshold,
 		perCharThreshold: perCharThreshold,
 		ignoreEntropy:    ignoreEntropy,

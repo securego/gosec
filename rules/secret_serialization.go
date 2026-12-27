@@ -579,18 +579,24 @@ func serializedNameFromTag(defaultName, tag, tagKey string) (name string, omitte
 }
 
 func NewSecretSerialization(id string, conf gosec.Config) (gosec.Rule, []ast.Node) {
-	patternStr := `(?i)\b((?:api|access|auth|bearer|client|oauth|private|refresh|session|jwt)[_-]?(?:key|secret|token)s?|password|passwd|pwd|pass|secret|cred|jwt)\b`
+	defaultPattern := `(?i)\b((?:api|access|auth|bearer|client|oauth|private|refresh|session|jwt)[_-]?(?:key|secret|token)s?|password|passwd|pwd|pass|secret|cred|jwt)\b`
+	var compiledPattern *regexp.Regexp
 
 	if val, ok := conf[id]; ok {
 		if m, ok := val.(map[string]interface{}); ok {
 			if p, ok := m["pattern"].(string); ok && p != "" {
-				patternStr = p
+				if re, err := regexp.Compile(p); err == nil {
+					compiledPattern = re
+				}
 			}
 		}
 	}
+	if compiledPattern == nil {
+		compiledPattern = regexp.MustCompile(defaultPattern)
+	}
 
 	return &secretSerialization{
-		pattern:  regexp.MustCompile(patternStr),
+		pattern:  compiledPattern,
 		MetaData: issue.NewMetaData(id, "Exported struct field appears to be a secret and is serialized by JSON/YAML/XML/TOML", issue.Medium, issue.Medium),
 	}, []ast.Node{(*ast.CallExpr)(nil)}
 }
