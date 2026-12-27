@@ -546,16 +546,31 @@ func isExcluded(str string, excludes []*regexp.Regexp) bool {
 	return false
 }
 
-// ExcludedDirsRegExp builds the regexps for a list of excluded dirs provided as strings
-func ExcludedDirsRegExp(excludedDirs []string) []*regexp.Regexp {
+// CompileExcludedDirsRegExp builds the regexps for a list of excluded dirs provided as strings
+// and returns an error if any pattern is not a valid regular expression.
+func CompileExcludedDirsRegExp(excludedDirs []string) ([]*regexp.Regexp, error) {
 	if len(excludedDirs) == 0 {
-		return nil
+		return nil, nil
 	}
 	exps := make([]*regexp.Regexp, 0, len(excludedDirs))
 	for _, excludedDir := range excludedDirs {
 		str := fmt.Sprintf(`([\\/])?%s([\\/])?`, strings.ReplaceAll(filepath.ToSlash(excludedDir), "/", `\/`))
-		r := regexp.MustCompile(str)
+		r, err := regexp.Compile(str)
+		if err != nil {
+			return nil, fmt.Errorf("invalid exclude-dir regexp %q: %w", excludedDir, err)
+		}
 		exps = append(exps, r)
+	}
+	return exps, nil
+}
+
+// ExcludedDirsRegExp builds the regexps for a list of excluded dirs provided as strings.
+// It panics if any pattern is not a valid regular expression; prefer CompileExcludedDirsRegExp
+// when handling untrusted or user-supplied patterns.
+func ExcludedDirsRegExp(excludedDirs []string) []*regexp.Regexp {
+	exps, err := CompileExcludedDirsRegExp(excludedDirs)
+	if err != nil {
+		panic(err)
 	}
 	return exps
 }

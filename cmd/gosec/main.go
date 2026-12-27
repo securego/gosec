@@ -537,7 +537,11 @@ func run() int {
 	analyzer.LoadRules(ruleList.RulesInfo())
 	analyzer.LoadAnalyzers(analyzerList.AnalyzersInfo())
 
-	excludedDirs := gosec.ExcludedDirsRegExp(flagDirsExclude)
+	excludedDirs, err := gosec.CompileExcludedDirsRegExp(flagDirsExclude)
+	if err != nil {
+		logger.Printf("Failed to compile exclude-dir regexp: %v", err)
+		return exitFailure
+	}
 	var packages []string
 
 	paths := flag.Args()
