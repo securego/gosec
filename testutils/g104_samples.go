@@ -204,6 +204,22 @@ func main() {
 	o.Remove("foo.txt")
 }
 `}, 3, gosec.NewConfig()},
+		{[]string{`
+// Method that never fails called on a variable declared in another file
+package main
+
+func main() {
+	buf.WriteString("*bytes.Buffer")
+}
+`, `
+package main
+
+import (
+	"bytes"
+)
+
+var buf bytes.Buffer
+`}, 0, gosec.NewConfig()},
 	} // it shouldn't return any errors because all method calls are whitelisted by default
 
 	// SampleCodeG104Audit finds errors that aren't being handled in audit mode
