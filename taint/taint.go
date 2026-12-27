@@ -706,6 +706,10 @@ func (a *Analyzer) isTainted(v ssa.Value, fn *ssa.Function, visited map[ssa.Valu
 		// Type change - check the underlying value
 		return a.isTainted(val.X, fn, visited, depth+1)
 
+	case *ssa.ChangeInterface:
+		// Interface-to-interface conversion, e.g. r.Body passed as an io.Reader
+		return a.isTainted(val.X, fn, visited, depth+1)
+
 	case *ssa.Alloc:
 		// Allocation - check referrers for assignments
 		for _, ref := range *val.Referrers() {
@@ -1367,6 +1371,9 @@ func (a *Analyzer) isCalleValueTainted(v ssa.Value, callee *ssa.Function, call *
 	if ct, ok := v.(*ssa.ChangeType); ok {
 		return a.isCalleValueTainted(ct.X, callee, call, callerFn, visited, calleeVisited, depth+1)
 	}
+	if ci, ok := v.(*ssa.ChangeInterface); ok {
+		return a.isCalleValueTainted(ci.X, callee, call, callerFn, visited, calleeVisited, depth+1)
+	}
 
 	// For FieldAddr on a callee parameter (e.g., accessing a field of an arg struct)
 	if fa, ok := v.(*ssa.FieldAddr); ok {
@@ -1509,6 +1516,8 @@ func (a *Analyzer) valueReachableFromParams(v ssa.Value, taintedParams map[*ssa.
 	case *ssa.Convert:
 		return a.valueReachableFromParams(val.X, taintedParams, visited, depth+1)
 	case *ssa.ChangeType:
+		return a.valueReachableFromParams(val.X, taintedParams, visited, depth+1)
+	case *ssa.ChangeInterface:
 		return a.valueReachableFromParams(val.X, taintedParams, visited, depth+1)
 	case *ssa.MakeInterface:
 		return a.valueReachableFromParams(val.X, taintedParams, visited, depth+1)
