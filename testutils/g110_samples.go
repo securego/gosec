@@ -447,4 +447,189 @@ func main() {
 	_, _ = io.Copy(os.Stdout, br)
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// Decompression reader passed to bytes.Buffer.ReadFrom
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"os"
+)
+
+func main() {
+	gz, err := gzip.NewReader(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(gz)
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Decompression reader passed to bufio.Writer.ReadFrom
+package main
+
+import (
+	"bufio"
+	"compress/gzip"
+	"os"
+)
+
+func main() {
+	gz, err := gzip.NewReader(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	w := bufio.NewWriter(os.Stdout)
+	_, _ = w.ReadFrom(gz)
+	_ = w.Flush()
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Decompression reader passed to os.File.ReadFrom
+package main
+
+import (
+	"compress/gzip"
+	"os"
+)
+
+func main() {
+	gz, err := gzip.NewReader(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	out, err := os.Create("out")
+	if err != nil {
+		panic(err)
+	}
+	_, _ = out.ReadFrom(gz)
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Decompression reader behind io.MultiReader in the call
+package main
+
+import (
+	"compress/gzip"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	gz, err := gzip.NewReader(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	_, _ = io.Copy(os.Stdout, io.MultiReader(strings.NewReader("x"), gz))
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// io.MultiReader of a decompression reader held in a variable
+package main
+
+import (
+	"compress/gzip"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	gz, err := gzip.NewReader(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	mr := io.MultiReader(gz, strings.NewReader("x"))
+	_, _ = io.ReadAll(mr)
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Alias of a decompression reader passed to ReadFrom
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"os"
+)
+
+func main() {
+	gz, err := gzip.NewReader(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	alias := gz
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(alias)
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Decompression reader nested in io.MultiReader and bufio.Reader
+package main
+
+import (
+	"bufio"
+	"compress/gzip"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	gz, err := gzip.NewReader(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	_, _ = io.ReadAll(bufio.NewReader(io.MultiReader(strings.NewReader("x"), gz)))
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Limited decompression readers passed to ReadFrom and io.MultiReader (no issue)
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	gz, err := gzip.NewReader(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(io.LimitReader(gz, 1<<20))
+	_, _ = io.Copy(os.Stdout, io.MultiReader(io.LimitReader(gz, 1<<20), strings.NewReader("x")))
+	limited := io.LimitReader(gz, 1<<20)
+	_, _ = io.ReadAll(limited)
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// Uncompressed readers passed to ReadFrom and io.MultiReader (no issue)
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"strings"
+)
+
+func main() {
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(strings.NewReader("x"))
+	_, _ = io.Copy(os.Stdout, io.MultiReader(strings.NewReader("x"), strings.NewReader("y")))
+	in, err := os.Open("in")
+	if err != nil {
+		panic(err)
+	}
+	_, _ = buf.ReadFrom(in)
+}
+`}, 0, gosec.NewConfig()},
 }

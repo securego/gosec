@@ -25,23 +25,36 @@ import (
 
 type decompressionBombCheck struct {
 	issue.MetaData
-	readerCalls  gosec.CallList
-	copyCalls    gosec.CallList
-	readAllCalls gosec.CallList
-	wrapperCalls gosec.CallList
+	readerCalls      gosec.CallList
+	copyCalls        gosec.CallList
+	readAllCalls     gosec.CallList
+	wrapperCalls     gosec.CallList
+	readFromCalls    gosec.CallList
+	multiReaderCalls gosec.CallList
 }
 
-// unwrapReader strips parentheses and readers such as bufio.Reader, which do
-// not limit the size of the data that they read from their first argument.
-func (d *decompressionBombCheck) unwrapReader(expr ast.Expr, ctx *gosec.Context) ast.Expr {
-	for {
-		expr = ast.Unparen(expr)
-		call := d.wrapperCalls.ContainsPkgCallExpr(expr, ctx, false)
-		if call == nil || len(call.Args) == 0 {
-			return expr
-		}
-		expr = call.Args[0]
+// isDecompressionReader reports whether expr may yield decompressed data.
+// It resolves tracked variables (including aliases) and recursively
+// unwraps readers that do not limit the size of the data they read,
+// such as bufio.Reader and io.MultiReader. io.LimitReader is
+// deliberately not unwrapped, since it bounds the data read.
+func (d *decompressionBombCheck) isDecompressionReader(expr ast.Expr, ctx *gosec.Context, readerVars map[*types.Var]struct{}) bool {
+	expr = ast.Unparen(expr)
+	if isTrackedReader(expr, ctx, readerVars) {
+		return true
 	}
+	if call := d.wrapperCalls.ContainsPkgCallExpr(expr, ctx, false); call != nil && len(call.Args) > 0 {
+		return d.isDecompressionReader(call.Args[0], ctx, readerVars)
+	}
+	if call := d.multiReaderCalls.ContainsPkgCallExpr(expr, ctx, false); call != nil {
+		for _, arg := range call.Args {
+			if d.isDecompressionReader(arg, ctx, readerVars) {
+				return true
+			}
+		}
+		return false
+	}
+	return containsReaderCall(expr, ctx, d.readerCalls)
 }
 
 func containsReaderCall(node ast.Node, ctx *gosec.Context, list gosec.CallList) bool {
@@ -81,33 +94,28 @@ func (d *decompressionBombCheck) Match(node ast.Node, ctx *gosec.Context) (*issu
 			}
 		}
 	case *ast.CallExpr:
-		// io.Copy(dst, src) and io.CopyBuffer(dst, src, buf) read from their second argument,
-		// io.ReadAll(r) and ioutil.ReadAll(r) from their first.
+		// io.Copy(dst, src) and io.CopyBuffer(dst, src, buf) read from their
+		// second argument; io.ReadAll(r), ioutil.ReadAll(r) and the
+		// ReadFrom(r) methods on bytes.Buffer, bufio.Writer and os.File
+		// read from their first.
 		srcArg := -1
 		if d.copyCalls.ContainsPkgCallExpr(n, ctx, false) != nil {
 			srcArg = 1
-		} else if d.readAllCalls.ContainsPkgCallExpr(n, ctx, false) != nil {
+		} else if d.readAllCalls.ContainsPkgCallExpr(n, ctx, false) != nil || d.readFromCalls.ContainsPkgCallExpr(n, ctx, false) != nil {
 			srcArg = 0
 		}
-		if srcArg >= 0 && len(n.Args) > srcArg {
-			src := d.unwrapReader(n.Args[srcArg], ctx)
-			// The reader is held in a variable or created in the call: io.ReadAll(flate.NewReader(r)).
-			if isTrackedReader(src, ctx, readerVars) || containsReaderCall(src, ctx, d.readerCalls) {
-				return ctx.NewIssue(n, d.ID(), d.What, d.Severity, d.Confidence), nil
-			}
+		if srcArg >= 0 && len(n.Args) > srcArg && d.isDecompressionReader(n.Args[srcArg], ctx, readerVars) {
+			return ctx.NewIssue(n, d.ID(), d.What, d.Severity, d.Confidence), nil
 		}
 	}
 
 	return nil, nil
 }
 
-// trackReader records lhs as a decompression reader when rhs creates one.
+// trackReader records lhs as a decompression reader when rhs creates one
+// or aliases one, directly or through a wrapper or io.MultiReader.
 func (d *decompressionBombCheck) trackReader(rhs ast.Expr, lhs ast.Expr, ctx *gosec.Context, readerVars map[*types.Var]struct{}) {
-	if _, ok := ast.Unparen(rhs).(*ast.CallExpr); !ok {
-		return
-	}
-	reader := d.unwrapReader(rhs, ctx)
-	if !isTrackedReader(reader, ctx, readerVars) && !containsReaderCall(reader, ctx, d.readerCalls) {
+	if !d.isDecompressionReader(rhs, ctx, readerVars) {
 		return
 	}
 	idt, ok := lhs.(*ast.Ident)
@@ -135,11 +143,13 @@ func isTrackedReader(arg ast.Expr, ctx *gosec.Context, readerVars map[*types.Var
 // NewDecompressionBombCheck detects potential DoS via decompression bomb
 func NewDecompressionBombCheck(id string, _ gosec.Config) (gosec.Rule, []ast.Node) {
 	rule := &decompressionBombCheck{
-		MetaData:     issue.NewMetaData(id, "Potential DoS vulnerability via decompression bomb", issue.Medium, issue.Medium),
-		readerCalls:  gosec.NewCallList(),
-		copyCalls:    gosec.NewCallList(),
-		readAllCalls: gosec.NewCallList(),
-		wrapperCalls: gosec.NewCallList(),
+		MetaData:         issue.NewMetaData(id, "Potential DoS vulnerability via decompression bomb", issue.Medium, issue.Medium),
+		readerCalls:      gosec.NewCallList(),
+		copyCalls:        gosec.NewCallList(),
+		readAllCalls:     gosec.NewCallList(),
+		wrapperCalls:     gosec.NewCallList(),
+		readFromCalls:    gosec.NewCallList(),
+		multiReaderCalls: gosec.NewCallList(),
 	}
 	rule.readerCalls.Add("compress/gzip", "NewReader")
 	rule.readerCalls.AddAll("compress/zlib", "NewReader", "NewReaderDict")
@@ -155,6 +165,15 @@ func NewDecompressionBombCheck(id string, _ gosec.Config) (gosec.Rule, []ast.Nod
 	rule.copyCalls.AddAll("io", "Copy", "CopyBuffer")
 	rule.readAllCalls.Add("io", "ReadAll")
 	rule.readAllCalls.Add("io/ioutil", "ReadAll")
+
+	rule.readFromCalls.Add("*bytes.Buffer", "ReadFrom")
+	rule.readFromCalls.Add("bytes.Buffer", "ReadFrom")
+	rule.readFromCalls.Add("*bufio.Writer", "ReadFrom")
+	rule.readFromCalls.Add("bufio.Writer", "ReadFrom")
+	rule.readFromCalls.Add("*os.File", "ReadFrom")
+	rule.readFromCalls.Add("os.File", "ReadFrom")
+
+	rule.multiReaderCalls.Add("io", "MultiReader")
 
 	rule.wrapperCalls.AddAll("bufio", "NewReader", "NewReaderSize")
 	rule.wrapperCalls.Add("io", "TeeReader")
