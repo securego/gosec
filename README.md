@@ -620,6 +620,12 @@ follows:
 $ gosec -fmt=json -out=results.json *.go
 ```
 
+In `junit-xml` reports, ignored findings shown with
+`-show-ignored` appear as skipped test cases. Active findings
+remain failures. Tracked suppressions are omitted even with
+`-show-ignored`. These report outcomes do not change the CLI
+exit code.
+
 Use `-stdout` to print results while also writing `-out`.
 Use `-verbose` to override stdout format while preserving the
 file format.
