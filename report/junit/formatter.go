@@ -45,13 +45,16 @@ func GenerateReport(data *gosec.ReportInfo) Report {
 
 	for _, issue := range data.Issues {
 		suite := xmlReport.Testsuites[suiteIndexes[issue.What]]
-		failure := NewFailure("Found 1 vulnerability. See stacktrace for details.", generatePlaintext(issue))
 		name := issue.File
 		if counts[caseKey{issue.What, issue.File}] > 1 {
 			name += ":" + issue.Line + ":" + issue.Col
 		}
-		testcase := NewTestcase(name, failure)
-
+		testcase := NewTestcase(name, nil)
+		if issue.NoSec {
+			testcase.Skipped = &Skipped{Message: "Ignored by gosec", Text: issue.FileLocation()}
+		} else {
+			testcase.Failure = NewFailure("Found 1 vulnerability. See stacktrace for details.", generatePlaintext(issue))
+		}
 		suite.Testcases = append(suite.Testcases, testcase)
 	}
 
