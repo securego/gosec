@@ -757,4 +757,94 @@ package main
 
 const strict = true
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+// MinVersion lowered in a later assignment after a safe initializer
+package main
+
+import (
+	"crypto/tls"
+	"os"
+)
+
+func main() {
+	minVersion := uint16(tls.VersionTLS13)
+	if os.Getenv("LEGACY_TLS") != "" {
+		minVersion = tls.VersionTLS10
+	}
+	_ = &tls.Config{MinVersion: minVersion}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// MaxVersion set in a later assignment after a var declaration
+package main
+
+import "crypto/tls"
+
+func main() {
+	var maxVersion uint16
+	maxVersion = tls.VersionTLS11
+	_ = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: maxVersion}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Insecure cipher suite appended to a slice variable after declaration
+package main
+
+import "crypto/tls"
+
+func main() {
+	suites := []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
+	suites = append(suites, tls.TLS_RSA_WITH_RC4_128_SHA)
+	_ = &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: suites}
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Package-level cipher suite variable populated with an insecure cipher in another file
+package main
+
+import "crypto/tls"
+
+var pkgSuites = []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
+
+func main() {
+	_ = &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: pkgSuites}
+}
+`, `
+package main
+
+import "crypto/tls"
+
+func enableLegacy() {
+	pkgSuites = append(pkgSuites, tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA)
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+// Safe later assignments to MinVersion and CipherSuites variables (no issue)
+package main
+
+import "crypto/tls"
+
+func main() {
+	var minVersion uint16
+	minVersion = tls.VersionTLS12
+	suites := []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}
+	suites = append(suites, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+	_ = &tls.Config{MinVersion: minVersion, CipherSuites: suites}
+}
+`}, 0, gosec.NewConfig()},
+	{[]string{`
+// Local MinVersion and CipherSuites variables modified after the tls.Config literal (no issue)
+package main
+
+import "crypto/tls"
+
+func main() {
+	minVersion := uint16(tls.VersionTLS13)
+	suites := []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
+	_ = &tls.Config{MinVersion: minVersion, CipherSuites: suites}
+	minVersion = tls.VersionTLS10
+	suites = append(suites, tls.TLS_RSA_WITH_RC4_128_SHA)
+	_, _ = minVersion, suites
+}
+`}, 0, gosec.NewConfig()},
 }
