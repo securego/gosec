@@ -20,7 +20,9 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
+	"math"
 	"slices"
 
 	"github.com/securego/gosec/v2"
@@ -29,18 +31,18 @@ import (
 
 type insecureConfigTLS struct {
 	issue.MetaData
-	MinVersion       int64
-	MaxVersion       int64
-	requiredType     string
-	goodCiphers      []string
-	actualMinVersion int64
-	actualMaxVersion int64
-	minVersionSet    bool
-	maxVersionSet    bool
+	MinVersion        int64
+	MaxVersion        int64
+	requiredType      string
+	goodCiphers       []string
+	actualMinVersions []int64
+	actualMaxVersions []int64
+	minVersionSet     bool
+	maxVersionSet     bool
 }
 
-// maxCipherSuitesDepth bounds how many variables and append calls are
-// followed to find the cipher suites of a tls.Config.
+// maxCipherSuitesDepth bounds how many variables, conversions, and append calls
+// are followed when resolving TLS settings.
 const maxCipherSuitesDepth = 8
 
 func (t *insecureConfigTLS) processTLSCipherSuites(n ast.Node, c *gosec.Context) *issue.Issue {
@@ -63,9 +65,9 @@ func (t *insecureConfigTLS) checkCipherSuites(n ast.Node, c *gosec.Context, dept
 	case *ast.ParenExpr:
 		return t.checkCipherSuites(e.X, c, depth+1)
 	case *ast.Ident:
-		if obj := c.Info.ObjectOf(e); obj != nil {
-			if init := t.findDefinition(obj, c); init != nil {
-				return t.checkCipherSuites(init, c, depth+1)
+		for _, val := range varValues(e, c) {
+			if issue := t.checkCipherSuites(val, c, depth+1); issue != nil {
+				return issue
 			}
 		}
 	case *ast.CallExpr:
@@ -139,36 +141,40 @@ func (t *insecureConfigTLS) processTLSCurvePreferences(n ast.Node, c *gosec.Cont
 	return c.NewIssue(curves, t.ID(), "TLS CurvePreferences disables post-quantum key exchange", issue.Low, issue.High)
 }
 
-func (t *insecureConfigTLS) resolveTLSVersion(expr ast.Expr, c *gosec.Context) int64 {
+func resolveTLSVersions(expr ast.Expr, c *gosec.Context, depth int) []int64 {
+	if depth > maxCipherSuitesDepth {
+		return nil
+	}
+
 	if val, err := gosec.GetInt(expr); err == nil {
-		return val
+		return []int64{val}
 	}
 
 	if tv, ok := c.Info.Types[expr]; ok && tv.Value != nil && tv.Value.Kind() == constant.Int {
 		if val, exact := constant.Int64Val(tv.Value); exact {
-			return val
+			return []int64{val}
 		}
 	}
 
 	switch e := expr.(type) {
 	case *ast.ParenExpr:
-		return t.resolveTLSVersion(e.X, c)
+		return resolveTLSVersions(e.X, c, depth+1)
 	case *ast.CallExpr:
 		// A type conversion such as uint16(v) keeps the value of v.
 		if len(e.Args) == 1 {
 			if tv, ok := c.Info.Types[e.Fun]; ok && tv.IsType() {
-				return t.resolveTLSVersion(e.Args[0], c)
+				return resolveTLSVersions(e.Args[0], c, depth+1)
 			}
 		}
 	case *ast.Ident:
-		if obj := c.Info.ObjectOf(e); obj != nil {
-			if init := t.findDefinition(obj, c); init != nil {
-				return t.resolveTLSVersion(init, c)
-			}
+		var versions []int64
+		for _, val := range varValues(e, c) {
+			versions = append(versions, resolveTLSVersions(val, c, depth+1)...)
 		}
+		return versions
 	}
 
-	return 0 // unknown / unresolved
+	return nil
 }
 
 func (t *insecureConfigTLS) resolveBoolConst(expr ast.Expr, c *gosec.Context) (bool, bool) {
@@ -217,11 +223,11 @@ func (t *insecureConfigTLS) processTLSConfVal(key ast.Expr, value ast.Expr, c *g
 
 		case "MinVersion":
 			t.minVersionSet = true
-			t.actualMinVersion = t.resolveTLSVersion(value, c)
+			t.actualMinVersions = resolveTLSVersions(value, c, 0)
 
 		case "MaxVersion":
 			t.maxVersionSet = true
-			t.actualMaxVersion = t.resolveTLSVersion(value, c)
+			t.actualMaxVersions = resolveTLSVersions(value, c, 0)
 
 		case "CipherSuites":
 			return t.processTLSCipherSuites(value, c)
@@ -247,6 +253,76 @@ func (t *insecureConfigTLS) processTLSConf(n ast.Node, c *gosec.Context) *issue.
 		}
 	}
 	return nil
+}
+
+// varValues returns the expressions assigned to the variable ident refers to:
+// its declaration initializer and any later assignments within its scope (prior
+// to ident for local variables, or across the package for package variables).
+func varValues(ident *ast.Ident, c *gosec.Context) []ast.Expr {
+	if c.Info == nil {
+		return nil
+	}
+	v, ok := c.Info.Uses[ident].(*types.Var)
+	if !ok || v.Parent() == nil || v.Pkg() == nil {
+		return nil
+	}
+	file := gosec.ContainingFile(v, c)
+	if file == nil {
+		return nil
+	}
+	files := []*ast.File{file}
+	start, end := v.Parent().Pos(), v.Parent().End()
+	isPkgLevel := v.Parent() == v.Pkg().Scope()
+	if isPkgLevel {
+		// A package scope has no position, and any file of the package can set v.
+		files, start, end = c.PkgFiles, token.NoPos, token.Pos(math.MaxInt)
+	}
+
+	var values []ast.Expr
+	inspect := func(n ast.Node) bool {
+		if n == nil || n.End() < start || n.Pos() > end {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.ValueSpec:
+			if n.Pos() <= ident.Pos() && ident.Pos() < n.End() {
+				return true
+			}
+			if !isPkgLevel && n.End() > ident.Pos() {
+				return true
+			}
+			if len(n.Names) == len(n.Values) {
+				for i, name := range n.Names {
+					if c.Info.Defs[name] == v {
+						values = append(values, n.Values[i])
+					}
+				}
+			}
+		case *ast.AssignStmt:
+			if n.Tok != token.DEFINE && n.Tok != token.ASSIGN {
+				return true
+			}
+			if n.Pos() <= ident.Pos() && ident.Pos() < n.End() {
+				return true
+			}
+			// A local variable set after ident does not change the value read at ident.
+			if !isPkgLevel && n.End() > ident.Pos() {
+				return true
+			}
+			if len(n.Lhs) == len(n.Rhs) {
+				for i, lhs := range n.Lhs {
+					if id, ok := ast.Unparen(lhs).(*ast.Ident); ok && c.Info.ObjectOf(id) == v {
+						values = append(values, n.Rhs[i])
+					}
+				}
+			}
+		}
+		return true
+	}
+	for _, f := range files {
+		ast.Inspect(f, inspect)
+	}
+	return values
 }
 
 func (t *insecureConfigTLS) findDefinition(obj types.Object, c *gosec.Context) ast.Expr {
@@ -290,21 +366,29 @@ func (t *insecureConfigTLS) checkVersion(n ast.Node, c *gosec.Context) *issue.Is
 	// Flag explicitly low MinVersion.
 	// Since Go 1.18+, MinVersion 0 means "use default" which is
 	// TLS 1.2 — safe and not worth flagging.
-	if t.minVersionSet && t.actualMinVersion < t.MinVersion {
-		if t.actualMinVersion == 0 && t.isSafeDefault() {
-			return nil
+	if t.minVersionSet {
+		if len(t.actualMinVersions) == 0 {
+			if !t.isSafeDefault() {
+				return c.NewIssue(n, t.ID(), "TLS MinVersion too low.", issue.High, issue.High)
+			}
 		}
-		return c.NewIssue(n, t.ID(), "TLS MinVersion too low.", issue.High, issue.High)
+		for _, ver := range t.actualMinVersions {
+			if ver == 0 && t.isSafeDefault() {
+				continue
+			}
+			if ver < t.MinVersion {
+				return c.NewIssue(n, t.ID(), "TLS MinVersion too low.", issue.High, issue.High)
+			}
+		}
 	}
 
 	// Handle MaxVersion.
 	// MaxVersion 0 means "use latest" which is always safe.
 	if t.maxVersionSet {
-		if t.actualMaxVersion == 0 {
-			return nil
-		}
-		if t.actualMaxVersion < t.MaxVersion {
-			return c.NewIssue(n, t.ID(), "TLS MaxVersion too low.", issue.High, issue.High)
+		for _, ver := range t.actualMaxVersions {
+			if ver != 0 && ver < t.MaxVersion {
+				return c.NewIssue(n, t.ID(), "TLS MaxVersion too low.", issue.High, issue.High)
+			}
 		}
 	}
 
@@ -312,8 +396,8 @@ func (t *insecureConfigTLS) checkVersion(n ast.Node, c *gosec.Context) *issue.Is
 }
 
 func (t *insecureConfigTLS) resetVersion() {
-	t.actualMinVersion = 0
-	t.actualMaxVersion = 0
+	t.actualMinVersions = nil
+	t.actualMaxVersions = nil
 	t.minVersionSet = false
 	t.maxVersionSet = false
 }
