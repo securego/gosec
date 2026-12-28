@@ -214,6 +214,57 @@ var _ = Describe("JUnit Writer", func() {
 			Expect(tc.Failure).ShouldNot(ContainSubstring("&#34;"))
 		})
 
+		It("marks only ignored findings as skipped", func() {
+			const file = "α & <file> \"one\"\n.go"
+			data := &gosec.ReportInfo{Issues: []*issue.Issue{
+				{File: file, Line: "10", Col: "2", What: "First check", NoSec: true},
+				{File: file, Line: "10", Col: "9", What: "First check", Code: "active"},
+				{File: file, Line: "20", Col: "1", What: "Second check", NoSec: true},
+			}}
+
+			var buf bytes.Buffer
+			Expect(junit.WriteReport(&buf, data)).To(Succeed())
+			type outcome struct {
+				XMLName xml.Name
+				Message string `xml:"message,attr"`
+				Text    string `xml:",chardata"`
+			}
+			type testcase struct {
+				Name     string    `xml:"name,attr"`
+				Outcomes []outcome `xml:",any"`
+			}
+			var report struct {
+				Suites []struct {
+					Name  string     `xml:"name,attr"`
+					Tests int        `xml:"tests,attr"`
+					Cases []testcase `xml:"testcase"`
+				} `xml:"testsuite"`
+			}
+			Expect(xml.Unmarshal(buf.Bytes(), &report)).To(Succeed())
+			Expect(report.Suites).To(HaveLen(2))
+			checkSkipped := func(tc testcase, name, location string) {
+				GinkgoHelper()
+				Expect(tc.Name).To(Equal(name))
+				Expect(tc.Outcomes).To(HaveLen(1))
+				Expect(tc.Outcomes[0].XMLName.Local).To(Equal("skipped"))
+				Expect(tc.Outcomes[0].Message).NotTo(BeEmpty())
+				Expect(tc.Outcomes[0].Text).To(Equal(location))
+			}
+			first, second := report.Suites[0], report.Suites[1]
+			Expect(first.Name).To(Equal("First check"))
+			Expect(first.Tests).To(Equal(2))
+			Expect(first.Cases).To(HaveLen(2))
+			checkSkipped(first.Cases[0], file+":10:2", file+":10")
+			Expect(first.Cases[1].Name).To(Equal(file + ":10:9"))
+			Expect(first.Cases[1].Outcomes).To(HaveLen(1))
+			Expect(first.Cases[1].Outcomes[0].XMLName.Local).To(Equal("failure"))
+			Expect(first.Cases[1].Outcomes[0].Text).To(ContainSubstring("> active"))
+			Expect(second.Name).To(Equal("Second check"))
+			Expect(second.Tests).To(Equal(1))
+			Expect(second.Cases).To(HaveLen(1))
+			checkSkipped(second.Cases[0], file, file+":20")
+		})
+
 		It("distinguishes repeated findings in one file without renaming unique cases", func() {
 			data := &gosec.ReportInfo{Issues: []*issue.Issue{
 				{File: "x.go", Line: "10", Col: "2", RuleID: "G101", What: "First check"},

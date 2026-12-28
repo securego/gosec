@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"strings"
 
@@ -651,16 +652,25 @@ var _ = Describe("Formatter", func() {
 			Expect(buf.Len()).To(BeNumerically(">", 0))
 		})
 
-		It("junit-xml format should filter out suppressed issues", func() {
-			regularIssue := createIssue("G102", issue.GetCweByRule("G102"))
-			errors := map[string][]gosec.Error{}
-			reportInfo := gosec.NewReportInfo([]*issue.Issue{&suppressedIssue, &regularIssue}, &gosec.Metrics{}, errors)
+		It("junit-xml filters tracked suppressions but keeps displayed ignored issues", func() {
+			tracked := suppressedIssue
+			tracked.NoSec = true
+			active := createIssueWithFileWhat("active.go", "test")
+			ignored := createIssueWithFileWhat("ignored.go", "test")
+			ignored.NoSec = true
+			data := &gosec.ReportInfo{Issues: []*issue.Issue{&suppressedIssue, &tracked, active, ignored}}
 
-			buf := new(bytes.Buffer)
-			err := CreateReport(buf, "junit-xml", false, []string{}, reportInfo)
-			Expect(err).ShouldNot(HaveOccurred())
-			// XML output should be generated
-			Expect(buf.Len()).To(BeNumerically(">", 0))
+			var buf bytes.Buffer
+			Expect(CreateReport(&buf, "junit-xml", false, nil, data)).To(Succeed())
+			var result junit.Report
+			Expect(xml.Unmarshal(buf.Bytes(), &result)).To(Succeed())
+			Expect(result.Testsuites).To(HaveLen(1))
+			cases := result.Testsuites[0].Testcases
+			Expect(cases).To(HaveLen(2))
+			Expect(cases[0].Name).To(Equal(active.File))
+			Expect(cases[0].Failure).NotTo(BeNil())
+			Expect(cases[1].Name).To(Equal(ignored.File))
+			Expect(cases[1].Failure).To(BeNil())
 		})
 
 		It("html format should filter out suppressed issues", func() {
