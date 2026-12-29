@@ -58,7 +58,7 @@ func (i *integerOverflowCheck) Match(node ast.Node, ctx *gosec.Context) (*issue.
 		if fun, ok := n.Fun.(*ast.Ident); ok {
 			if fun.Name == "int32" || fun.Name == "int16" {
 				if len(n.Args) > 0 {
-					if idt, ok := n.Args[0].(*ast.Ident); ok {
+					if idt, ok := ast.Unparen(n.Args[0]).(*ast.Ident); ok {
 						if obj := ctx.Info.ObjectOf(idt); obj != nil {
 							if v, ok := obj.(*types.Var); ok {
 								if _, tracked := atoiVars[v]; tracked {
@@ -75,10 +75,20 @@ func (i *integerOverflowCheck) Match(node ast.Node, ctx *gosec.Context) (*issue.
 	return nil, nil
 }
 
-// trackAtoiVar records lhs when rhs is a tracked strconv.Atoi call.
+// trackAtoiVar records lhs when rhs is a strconv.Atoi call or a plain
+// alias of a variable already tracked from one, so that converting the
+// alias is reported like converting the original variable.
 func (i *integerOverflowCheck) trackAtoiVar(rhs, lhs ast.Expr, ctx *gosec.Context, atoiVars map[*types.Var]struct{}) {
-	callExpr, ok := rhs.(*ast.CallExpr)
-	if !ok || i.calls.ContainsPkgCallExpr(callExpr, ctx, false) == nil {
+	if ident, ok := ast.Unparen(rhs).(*ast.Ident); ok {
+		v, ok := ctx.Info.ObjectOf(ident).(*types.Var)
+		if !ok {
+			return
+		}
+		if _, tracked := atoiVars[v]; !tracked {
+			return
+		}
+	} else if callExpr, ok := ast.Unparen(rhs).(*ast.CallExpr); !ok ||
+		i.calls.ContainsPkgCallExpr(callExpr, ctx, false) == nil {
 		return
 	}
 	idt, ok := lhs.(*ast.Ident)
