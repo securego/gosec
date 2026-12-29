@@ -17,6 +17,7 @@ package analyzers
 import (
 	"go/token"
 	"go/types"
+	"net/http"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -211,12 +212,25 @@ func extractStringValue(v ssa.Value, depth int) (string, bool) {
 	return "", false
 }
 
+// isOverbroadBypassPattern reports whether pattern matches every path. Patterns
+// use the http.ServeMux syntax, "[METHOD ][HOST]/[PATH]".
 func isOverbroadBypassPattern(pattern string) bool {
 	normalized := strings.TrimSpace(pattern)
+	if i := strings.IndexAny(normalized, " \t"); i >= 0 {
+		switch normalized[:i] {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			// CrossOriginProtection always allows these methods.
+			return false
+		}
+		normalized = strings.TrimLeft(normalized[i:], " \t")
+	}
+
 	switch normalized {
 	case "", "/", "*", "/*", "/**", ".*", "/.*":
 		return true
-	default:
-		return false
 	}
+
+	// "/{name...}" matches the same paths as "/".
+	wildcard, ok := strings.CutPrefix(normalized, "/{")
+	return ok && strings.HasSuffix(wildcard, "...}") && !strings.Contains(wildcard, "/")
 }
