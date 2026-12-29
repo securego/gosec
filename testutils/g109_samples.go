@@ -173,4 +173,60 @@ func main() {
 	fmt.Println(int32(value))
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	bigValue, err := strconv.Atoi("2147483648")
+	if err != nil {
+		panic(err)
+	}
+	alias := (bigValue)
+	var second = alias
+	fmt.Println(int32(alias))
+	fmt.Println(int16((second)))
+}
+`}, 2, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	bigValue, err := strconv.Atoi("2147483648")
+	if err != nil {
+		panic(err)
+	}
+	var alias int
+	alias = bigValue
+	fmt.Println(int32((alias)))
+}
+`}, 1, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func main() {
+	value := 10
+	alias := value
+	var err error
+	value, err = strconv.Atoi("2147483648")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(int32(alias), int64(value))
+}
+`}, 0, gosec.NewConfig()},
 }
