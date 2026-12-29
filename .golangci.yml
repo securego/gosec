@@ -15,6 +15,7 @@ linters:
     - errorlint
     - ginkgolinter
     - gochecknoinits
+    - gomoddirectives
     - gosec
     - importas
     - misspell
@@ -28,6 +29,9 @@ linters:
     - usestdlibvars
     - wastedassign
   settings:
+    gomoddirectives:
+      # Force the min Go version to stay on non-patched version
+      go-version-pattern: ^1\.\d+(\.0)?$
     revive:
       rules:
         - name: dot-imports

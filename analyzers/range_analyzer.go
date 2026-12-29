@@ -258,7 +258,6 @@ func (ra *RangeAnalyzer) ResolveRange(v ssa.Value, block *ssa.BasicBlock) *range
 }
 
 // IsReachable returns true if there is a path from the start block to the target block in the CFG.
-
 // An optional exclude block can be provided to prevent traversal through it (used to avoid loop back edges).
 func (ra *RangeAnalyzer) IsReachable(start, target *ssa.BasicBlock, exclude ...*ssa.BasicBlock) bool {
 	if start == target {
