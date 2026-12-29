@@ -84,4 +84,68 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	run()
 }
 `}, 1, gosec.NewConfig()},
+
+	// Vulnerable: every path for one state-changing method
+	{[]string{`
+package main
+
+import "net/http"
+
+func setup() {
+	var cop http.CrossOriginProtection
+	cop.AddInsecureBypassPattern("POST /")
+}
+`}, 1, gosec.NewConfig()},
+
+	// Vulnerable: wildcard that matches every path
+	{[]string{`
+package main
+
+import "net/http"
+
+func setup() {
+	var cop http.CrossOriginProtection
+	cop.AddInsecureBypassPattern("/{path...}")
+}
+`}, 1, gosec.NewConfig()},
+
+	// Vulnerable: method and wildcard that match every path
+	{[]string{`
+package main
+
+import "net/http"
+
+func setup() {
+	var cop http.CrossOriginProtection
+	cop.AddInsecureBypassPattern("DELETE /{path...}")
+}
+`}, 1, gosec.NewConfig()},
+
+	// Safe: GET, HEAD and OPTIONS are never blocked by CrossOriginProtection
+	{[]string{`
+package main
+
+import "net/http"
+
+func setup() {
+	var cop http.CrossOriginProtection
+	cop.AddInsecureBypassPattern("GET /")
+	cop.AddInsecureBypassPattern("HEAD /")
+	cop.AddInsecureBypassPattern("OPTIONS /{path...}")
+}
+`}, 0, gosec.NewConfig()},
+
+	// Safe: patterns limited to the root page, one route or one subtree
+	{[]string{`
+package main
+
+import "net/http"
+
+func setup() {
+	var cop http.CrossOriginProtection
+	cop.AddInsecureBypassPattern("/{$}")
+	cop.AddInsecureBypassPattern("POST /webhook")
+	cop.AddInsecureBypassPattern("/static/{path...}")
+}
+`}, 0, gosec.NewConfig()},
 }
