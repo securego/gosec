@@ -19,6 +19,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"math"
 	"math/bits"
 	"slices"
 	"strings"
@@ -62,8 +63,11 @@ type RangeAnalyzer struct {
 	Depth          int
 	BlockMap       map[*ssa.BasicBlock]bool
 	ValueMap       map[ssa.Value]bool
+	nonNegCache    map[ssa.Value]bool
 	ByteRangeCache map[ssa.Value]ByteRange
 	BufferLenCache map[ssa.Value]int64
+	phiRanges      map[*ssa.Phi]*rangeResult // Assumed ranges of the loop phis being resolved
+	phiPasses      int                       // Passes spent since phiRanges was last empty
 	reachStack     []*ssa.BasicBlock
 	reachSeen      []bool
 }
@@ -75,8 +79,10 @@ var rangeAnalyzerPool = sync.Pool{
 			ResultPool:     make([]*rangeResult, 0, 32),
 			BlockMap:       make(map[*ssa.BasicBlock]bool),
 			ValueMap:       make(map[ssa.Value]bool),
+			nonNegCache:    make(map[ssa.Value]bool),
 			ByteRangeCache: make(map[ssa.Value]ByteRange),
 			BufferLenCache: make(map[ssa.Value]int64),
+			phiRanges:      make(map[*ssa.Phi]*rangeResult),
 			reachStack:     make([]*ssa.BasicBlock, 0, 32),
 		}
 	},
@@ -122,8 +128,10 @@ func (ra *RangeAnalyzer) ResetCache() {
 	clear(ra.RangeCache)
 	clear(ra.BlockMap)
 	clear(ra.ValueMap)
+	clear(ra.nonNegCache)
 	clear(ra.ByteRangeCache)
 	clear(ra.BufferLenCache)
+	clear(ra.phiRanges)
 	ra.reachStack = ra.reachStack[:0]
 	ra.Depth = 0
 }
@@ -213,7 +221,7 @@ func (ra *RangeAnalyzer) ResolveRange(v ssa.Value, block *ssa.BasicBlock) *range
 	// Range from control flow constraints
 	currDom := block.Idom()
 	for currDom != nil {
-		if vIf, ok := currDom.Instrs[len(currDom.Instrs)-1].(*ssa.If); ok {
+		if vIf, ok := currDom.Instrs[len(currDom.Instrs)-1].(*ssa.If); ok && IsRangeCheck(vIf.Cond, v) {
 			var finalResIf *rangeResult
 			matchCount := 0
 			for i, succ := range currDom.Succs {
@@ -508,8 +516,13 @@ func (ra *RangeAnalyzer) updateResultFromBinOpForValue(result *rangeResult, binO
 }
 
 func (ra *RangeAnalyzer) IsNonNegative(v ssa.Value) bool {
+	if res, ok := ra.nonNegCache[v]; ok {
+		return res
+	}
 	clear(ra.ValueMap)
-	return ra.isNonNegativeRecursive(v)
+	res := ra.isNonNegativeRecursive(v)
+	ra.nonNegCache[v] = res
+	return res
 }
 
 func (ra *RangeAnalyzer) isNonNegativeRecursive(v ssa.Value) bool {
@@ -883,6 +896,15 @@ func (ra *RangeAnalyzer) ComputeRange(v ssa.Value, block *ssa.BasicBlock) *range
 				res.maxValueSet = true
 				res.isRangeCheck = true
 			}
+		case token.OR:
+			// The result has no bits above the highest bit of the operands.
+			subResX := ra.ResolveRange(v.X, block)
+			subResY := ra.ResolveRange(v.Y, block)
+			if isNonNegativeRange(subResX, isSrcUnsigned) && isNonNegativeRange(subResY, isSrcUnsigned) &&
+				subResX.maxValueSet && subResY.maxValueSet {
+				constrainRange(res, 0, true, isSrcUnsigned)
+				constrainRange(res, 1<<bits.Len64(subResX.maxValue|subResY.maxValue)-1, false, isSrcUnsigned)
+			}
 		}
 	case *ssa.UnOp:
 		switch v.Op {
@@ -1082,17 +1104,7 @@ func (ra *RangeAnalyzer) ComputeRange(v ssa.Value, block *ssa.BasicBlock) *range
 			}
 		}
 	case *ssa.Phi:
-		isSrcUnsigned := isUint(v)
-		for _, edge := range v.Edges {
-			subRes := ra.ResolveRange(edge, block)
-			if subRes.minValueSet {
-				expandRange(res, subRes.minValue, true, isSrcUnsigned)
-			}
-			if subRes.maxValueSet {
-				expandRange(res, subRes.maxValue, false, isSrcUnsigned)
-			}
-			ra.releaseResult(subRes)
-		}
+		ra.resolvePhiRange(res, v)
 	case *ssa.Extract:
 		if v.Index == 0 {
 			if call, ok := v.Tuple.(*ssa.Call); ok {
@@ -1534,6 +1546,165 @@ func expandRange(result *rangeResult, newVal uint64, isMin bool, isSrcUnsigned b
 	}
 }
 
+// maxTotalPhiPasses limits the passes spent on one loop phi together with the loop
+// phis it depends on, because every pass over one of them repeats the work for the
+// others.
+const maxTotalPhiPasses = 1000
+
+// resolvePhiRange stores in res the union of the ranges of all edges of phi. A
+// bound that is unknown for one edge is unknown for the phi.
+//
+// The value a loop carries back into its header depends on the phi itself. The
+// range of the values that enter the loop is then taken as an assumption, which
+// grows until the values carried back stay within it.
+func (ra *RangeAnalyzer) resolvePhiRange(res *rangeResult, phi *ssa.Phi) {
+	if assumed, ok := ra.phiRanges[phi]; ok {
+		res.CopyFrom(assumed)
+		return
+	}
+	// The range does not depend on the block that uses the phi.
+	key := rangeCacheKey{val: phi}
+	if cached, ok := ra.RangeCache[key]; ok {
+		res.CopyFrom(cached)
+		return
+	}
+
+	if hasBackEdge := ra.unionPhiEdges(res, phi, false); hasBackEdge && (res.minValueSet || res.maxValueSet) {
+		ra.growPhiRange(res, phi)
+	}
+
+	cached := ra.acquireResult()
+	cached.CopyFrom(res)
+	cached.shared = true
+	ra.RangeCache[key] = cached
+}
+
+// growPhiRange expands res, the range of the values that enter the loop of phi,
+// until it also covers the values carried back. A bound that moves is assumed to
+// be the limit of the next larger integer type, and in the end to be unknown.
+func (ra *RangeAnalyzer) growPhiRange(res *rangeResult, phi *ssa.Phi) {
+	if len(ra.phiRanges) == 0 {
+		ra.phiPasses = 0
+	}
+
+	assumed := ra.acquireResult()
+	assumed.CopyFrom(res)
+	// Ranges that depend on the assumption must not outlive it.
+	outerCache := ra.RangeCache
+	defer func() {
+		ra.RangeCache = outerCache
+		delete(ra.phiRanges, phi)
+		ra.releaseResult(assumed)
+	}()
+	ra.phiRanges[phi] = assumed
+
+	isSrcUnsigned := isUint(phi)
+	for {
+		res.Reset()
+		if ra.phiPasses++; ra.phiPasses > maxTotalPhiPasses {
+			return
+		}
+		ra.RangeCache = make(map[rangeCacheKey]*rangeResult)
+		ra.unionPhiEdges(res, phi, true)
+
+		before := *assumed
+		unionRange(assumed, res, false, isSrcUnsigned)
+		minMoved := before.minValueSet && (!assumed.minValueSet || assumed.minValue != before.minValue)
+		maxMoved := before.maxValueSet && (!assumed.maxValueSet || assumed.maxValue != before.maxValue)
+		if !minMoved && !maxMoved {
+			return
+		}
+		if minMoved && assumed.minValueSet {
+			assumed.minValue, assumed.minValueSet = widenMin(assumed.minValue, isSrcUnsigned)
+		}
+		if maxMoved && assumed.maxValueSet {
+			assumed.maxValue, assumed.maxValueSet = widenMax(assumed.maxValue, isSrcUnsigned)
+		}
+	}
+}
+
+// widenMin returns the largest lower limit of an integer type below 64 bits that
+// is not above val, and whether there is one.
+func widenMin(val uint64, isSrcUnsigned bool) (uint64, bool) {
+	if isSrcUnsigned || toInt64(val) >= 0 {
+		return 0, true
+	}
+	for _, limit := range []int64{math.MinInt8, math.MinInt16, math.MinInt32} {
+		if toInt64(val) >= limit {
+			return toUint64(limit), true
+		}
+	}
+	return 0, false
+}
+
+// widenMax returns the smallest upper limit of an integer type below 64 bits that
+// is not below val, and whether there is one.
+func widenMax(val uint64, isSrcUnsigned bool) (uint64, bool) {
+	for _, limit := range []uint64{math.MaxInt8, math.MaxUint8, math.MaxInt16, math.MaxUint16, math.MaxInt32, math.MaxUint32} {
+		if val <= limit || (!isSrcUnsigned && toInt64(val) < 0) {
+			return limit, true
+		}
+	}
+	return 0, false
+}
+
+// unionPhiEdges stores in res the union of the ranges the edges of phi have at the
+// end of their predecessor blocks. It reports whether phi has edges that come from
+// inside its own loop, and leaves them out unless withBackEdges is set.
+func (ra *RangeAnalyzer) unionPhiEdges(res *rangeResult, phi *ssa.Phi, withBackEdges bool) bool {
+	block := phi.Block()
+	isSrcUnsigned := isUint(phi)
+	hasBackEdge := false
+	first := true
+	for i, edge := range phi.Edges {
+		pred := block.Preds[i]
+		if block.Dominates(pred) {
+			hasBackEdge = true
+			if !withBackEdges {
+				continue
+			}
+		}
+		edgeRes := ra.acquireResult()
+		edgeRes.CopyFrom(ra.ResolveRange(edge, pred))
+		// The branch at the end of pred may bound the value on its way to the phi.
+		if vIf, ok := pred.Instrs[len(pred.Instrs)-1].(*ssa.If); ok && pred.Succs[0] != pred.Succs[1] {
+			ifRes := ra.getResultRangeForIfEdge(vIf, pred.Succs[0] == block, edge)
+			if ifRes.minValueSet {
+				constrainRange(edgeRes, ifRes.minValue, true, isSrcUnsigned)
+			}
+			if ifRes.maxValueSet {
+				constrainRange(edgeRes, ifRes.maxValue, false, isSrcUnsigned)
+			}
+			ra.releaseResult(ifRes)
+		}
+		unionRange(res, edgeRes, first, isSrcUnsigned)
+		first = false
+		ra.releaseResult(edgeRes)
+	}
+	return hasBackEdge
+}
+
+// isNonNegativeRange reports whether res excludes negative values.
+func isNonNegativeRange(res *rangeResult, isSrcUnsigned bool) bool {
+	return isSrcUnsigned || (res.minValueSet && toInt64(res.minValue) >= 0)
+}
+
+// unionRange expands res to cover other. The first range is taken as it is. After
+// that a bound stays known only if both ranges have it.
+func unionRange(res, other *rangeResult, first bool, isSrcUnsigned bool) {
+	if first {
+		res.CopyFrom(other)
+		return
+	}
+	if res.minValueSet = res.minValueSet && other.minValueSet; res.minValueSet {
+		expandRange(res, other.minValue, true, isSrcUnsigned)
+	}
+	if res.maxValueSet = res.maxValueSet && other.maxValueSet; res.maxValueSet {
+		expandRange(res, other.maxValue, false, isSrcUnsigned)
+	}
+	res.isRangeCheck = res.isRangeCheck || other.isRangeCheck
+}
+
 func (ra *RangeAnalyzer) resolveAllocRange(alloc *ssa.Alloc, block *ssa.BasicBlock, loadInstr ssa.Instruction) *rangeResult {
 	res := ra.acquireResult()
 
@@ -1580,41 +1751,17 @@ func (ra *RangeAnalyzer) resolveAllocRange(alloc *ssa.Alloc, block *ssa.BasicBlo
 		return res // No refs, unknown
 	}
 
+	// Handling signed/unsigned mix is tricky. Assuming types match generally for the alloc.
+	elemType := alloc.Type().(*types.Pointer).Elem()
+	basic, ok := elemType.Underlying().(*types.Basic)
+	isUnsignedElem := ok && (basic.Info()&types.IsUnsigned != 0)
+
 	for _, ref := range *refs {
 		if store, ok := ref.(*ssa.Store); ok && store.Addr == alloc {
 			storeRes := ra.ResolveRange(store.Val, block)
 
-			if first {
-				res.CopyFrom(storeRes)
-				if storeRes.minValueSet || storeRes.maxValueSet {
-					first = false
-				}
-			} else {
-				// Merge: broaden the range
-				// Union:
-				// Min = Min(currentMin, newMin)
-				// Max = Max(currentMax, newMax)
-
-				// Handling signed/unsigned mix is tricky. Assuming types match generally for the alloc.
-				elemType := alloc.Type().(*types.Pointer).Elem()
-				basic, ok := elemType.Underlying().(*types.Basic)
-				isUnsignedElem := ok && (basic.Info()&types.IsUnsigned != 0)
-
-				if storeRes.minValueSet {
-					expandRange(res, storeRes.minValue, true, isUnsignedElem)
-				} else {
-					res.minValueSet = false // If one path has unknown min, union is unknown
-				}
-
-				if storeRes.maxValueSet {
-					expandRange(res, storeRes.maxValue, false, isUnsignedElem)
-				} else {
-					res.maxValueSet = false
-				}
-
-				// Propagate isRangeCheck if any of the sources have it.
-				res.isRangeCheck = res.isRangeCheck || storeRes.isRangeCheck
-			}
+			unionRange(res, storeRes, first, isUnsignedElem)
+			first = false
 			ra.releaseResult(storeRes)
 		}
 	}
