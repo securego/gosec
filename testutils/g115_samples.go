@@ -2278,4 +2278,191 @@ func unbounded(t time.Time, p netip.Prefix, s shift) (uint8, uint8, uint8) {
 	return uint8(t.Year()), uint8(p.Bits()), uint8(s.Hour())
 }
 	`}, 8, gosec.NewConfig()},
+	// A value set on several paths is only as bounded as its least bounded path.
+	{[]string{`
+package main
+
+import "strconv"
+
+func parsedOverDefault(s string) (uint16, error) {
+	port := 80
+	if s != "" {
+		p, err := strconv.Atoi(s)
+		if err != nil {
+			return 0, err
+		}
+		port = p
+	}
+	return uint16(port), nil
+}
+
+func defaultOverParam(n int) uint8 {
+	x := n
+	if n == 0 {
+		x = 5
+	}
+	return uint8(x)
+}
+
+func clampedAboveOnly(n int) uint8 {
+	if n > 255 {
+		n = 255
+	}
+	return uint8(n)
+}
+
+func clampedBelowOnly(n int) uint32 {
+	if n < 0 {
+		n = 0
+	}
+	return uint32(n)
+}
+
+func sumInLoop(n int) uint8 {
+	x := 0
+	for i := 0; i < n; i++ {
+		x += 3
+	}
+	return uint8(x)
+}
+
+func counterAboveLimit() (last uint8) {
+	for i := 0; i < 1000; i++ {
+		last = uint8(i)
+	}
+	return last
+}
+
+func captured(n int, c bool) uint8 {
+	x := n
+	if c {
+		x = 5
+	}
+	func() { println(x) }()
+	return uint8(x)
+}
+
+func flagAboveByte(c bool) uint8 {
+	mode := 1
+	if c {
+		mode |= 256
+	}
+	return uint8(mode)
+}
+	`}, 8, gosec.NewConfig()},
+	// Safe variants: every path is bounded, or the loop keeps the value in range.
+	{[]string{`
+package main
+
+import (
+	"strconv"
+	"time"
+)
+
+func parsedAndChecked(s string) (uint16, error) {
+	port := 80
+	if s != "" {
+		p, err := strconv.Atoi(s)
+		if err != nil {
+			return 0, err
+		}
+		if p < 0 || p > 65535 {
+			return 0, strconv.ErrRange
+		}
+		port = p
+	}
+	return uint16(port), nil
+}
+
+func clamped(n int, c bool) uint8 {
+	if n < 0 {
+		n = 0
+	}
+	if n > 255 {
+		n = 255
+	}
+	if c {
+		println(n)
+	}
+	return uint8(n)
+}
+
+func countUp() (last uint8) {
+	i := 0
+	for i < 200 {
+		last = uint8(i)
+		i++
+	}
+	return last + uint8(i)
+}
+
+func countDown() (last uint8) {
+	for i := 200; i >= 0; i-- {
+		last = uint8(i)
+	}
+	return last
+}
+
+func saturating(items []string) uint8 {
+	x := 0
+	for range items {
+		if x < 255 {
+			x++
+		}
+	}
+	return uint8(x)
+}
+
+func nestedCounters() uint8 {
+	x := 0
+	for i := 0; i < 10; i++ {
+		for j := 0; j < 10; j++ {
+			x = i*10 + j
+		}
+	}
+	return uint8(x)
+}
+
+func flags(a, b bool) uint8 {
+	mode := 0
+	if a {
+		mode |= 1
+	}
+	if b {
+		mode |= 64
+	}
+	return uint8(mode)
+}
+
+func boundedInLoop(items []string) uint8 {
+	x := 1
+	for _, item := range items {
+		if item == "" {
+			x = 2
+		} else if len(item) > 9 {
+			x = 100
+		}
+	}
+	return uint8(x)
+}
+
+func hour12(t time.Time) uint8 {
+	h := t.Hour()
+	if h == 0 {
+		h = 12
+	} else if h > 12 {
+		h -= 12
+	}
+	return uint8(h)
+}
+
+func capturedConstants(c bool) uint8 {
+	x := 7
+	if c {
+		x = 5
+	}
+	func() { println(x) }()
+	return uint8(x)
+}
+	`}, 0, gosec.NewConfig()},
 }
