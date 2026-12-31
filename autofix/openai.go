@@ -25,6 +25,9 @@ type OpenAIConfig struct {
 	MaxTokens   int
 	Temperature float64
 	SkipSSL     bool
+	// IgnoreEnv keeps the OPENAI_* variables, which the SDK reads by itself,
+	// out of requests to another provider.
+	IgnoreEnv bool
 }
 
 type openaiWrapper struct {
@@ -64,8 +67,13 @@ func NewOpenAIClient(config OpenAIConfig) (GenAIClient, error) {
 		temperature = 0.7
 	}
 
+	client := openai.NewClient(options...)
+	if config.IgnoreEnv {
+		client = openai.Client{Chat: openai.NewChatService(options...)}
+	}
+
 	return &openaiWrapper{
-		client:      openai.NewClient(options...),
+		client:      client,
 		model:       openaiModel,
 		maxTokens:   maxTokens,
 		temperature: temperature,
