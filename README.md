@@ -405,6 +405,10 @@ line arguments:
     `atlas:<model-id>` for any Atlas Cloud hosted chat model.
     Atlas Cloud is an OpenAI-compatible provider available at
     [atlascloud.ai](https://www.atlascloud.ai/?utm_source=github&utm_medium=link&utm_campaign=gosec)
+  - **AI API (aiapi.network)**: `aiapi-network` (default model
+    `deepseek-v4.1-flash`), or `aiapi-network/<model-id>` for
+    any other text model. AI API is an OpenAI-compatible
+    provider available at [aiapi.network](https://aiapi.network)
   - **Gemini**: `gemini-3.1-pro-preview` (default),
     `gemini-2.5-pro`, `gemini-2.5-flash`,
     `gemini-2.5-flash-lite`, or any other `gemini-*` model ID
@@ -418,6 +422,8 @@ line arguments:
     (requires `ai-base-url`)
 - `ai-api-key` or set the environment variable
   `GOSEC_AI_API_KEY`: the key to access the AI API
+  - For AI API (aiapi.network), create an API key at
+    [aiapi.network/keys](https://aiapi.network/keys)
   - For Gemini, you can create an API key following
     [these instructions](https://ai.google.dev/gemini-api/docs/api-key)
   - For Claude, get your API key from
@@ -431,6 +437,8 @@ line arguments:
   - Atlas Cloud uses `https://api.atlascloud.ai/v1` by default,
     so `ai-base-url` is optional for the built-in `atlas`
     provider
+  - AI API (aiapi.network) uses `https://api.aiapi.network/v1`
+    by default
 - `GOSEC_AI_PROVIDER`: (optional) environment variable
   alternative to `ai-api-provider`
 - `GOSEC_AI_BASE_URL`: (optional) environment variable
@@ -453,6 +461,10 @@ gosec ./...
 # Using Atlas Cloud with an explicit hosted model
 GOSEC_AI_API_KEY="your_key" \
   gosec -ai-api-provider="atlas:qwen/qwen3-coder-next" ./...
+
+# Using AI API (aiapi.network) with an explicit model
+GOSEC_AI_API_KEY="your_key" \
+  gosec -ai-api-provider="aiapi-network/glm-5.3-flash" ./...
 
 # Using Gemini
 gosec -ai-api-provider="gemini-3.1-pro-preview" \
