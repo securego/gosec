@@ -132,4 +132,25 @@ func main() {
 	})
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package main
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	_ = filepath.WalkDir("/tmp", func(path string, d fs.DirEntry, err error) error {
+		_ = d
+		_ = err
+		if _, readErr := os.ReadDir(path); readErr != nil {
+			return readErr
+		}
+		_, statErr := os.Stat(path)
+		return statErr
+	})
+}
+`}, 2, gosec.NewConfig()},
 }

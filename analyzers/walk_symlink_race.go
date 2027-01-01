@@ -207,7 +207,8 @@ func filesystemSinkArgIndexes(common *ssa.CallCommon) ([]int, bool) {
 	case "os":
 		switch name {
 		case "Open", "OpenFile", "Create", "WriteFile", "ReadFile",
-			"Remove", "RemoveAll", "Mkdir", "MkdirAll", "Chmod", "Chown", "Lchown", "Chtimes":
+			"Remove", "RemoveAll", "Mkdir", "MkdirAll", "Chmod", "Chown", "Lchown", "Chtimes",
+			"ReadDir", "Stat":
 			return []int{0}, true
 		case "Rename", "Symlink", "Link":
 			return []int{0, 1}, true
