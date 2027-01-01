@@ -17,6 +17,7 @@ package rules
 import (
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"path"
 	"regexp"
@@ -148,9 +149,40 @@ func (t *badTempFile) findTempDirArgs(n ast.Node, c *gosec.Context, suspect ast.
 	return nil
 }
 
-// createsFile reports whether the flag passed to os.OpenFile is a constant
-// that includes O_CREATE. O_CREATE is looked up in the os package the code was
-// type-checked against, as its value depends on the target platform.
+func tempFileFlagValue(expr ast.Expr, c *gosec.Context, depth int) (int64, bool) {
+	if depth > 10 {
+		return 0, false
+	}
+	if tv, ok := c.Info.Types[expr]; ok && tv.Value != nil && tv.Value.Kind() == constant.Int {
+		return constant.Int64Val(tv.Value)
+	}
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		if assignedAfterDecl(e, c) {
+			return 0, false
+		}
+		value := localVarValue(e, c)
+		if value == nil {
+			return 0, false
+		}
+		return tempFileFlagValue(value, c, depth+1)
+	case *ast.BinaryExpr:
+		if e.Op != token.OR {
+			return 0, false
+		}
+		x, okX := tempFileFlagValue(e.X, c, depth+1)
+		y, okY := tempFileFlagValue(e.Y, c, depth+1)
+		if !okX || !okY {
+			return 0, false
+		}
+		return x | y, true
+	}
+	return 0, false
+}
+
+// createsFile reports whether the flag passed to os.OpenFile includes O_CREATE.
+// O_CREATE is looked up in the os package the code was type-checked against,
+// as its value depends on the target platform.
 func createsFile(call *ast.CallExpr, c *gosec.Context) bool {
 	_, obj := gosec.GetCallObject(call, c)
 	if obj == nil || obj.Pkg() == nil {
@@ -160,11 +192,7 @@ func createsFile(call *ast.CallExpr, c *gosec.Context) bool {
 	if !ok {
 		return false
 	}
-	tv, ok := c.Info.Types[call.Args[1]]
-	if !ok || tv.Value == nil || tv.Value.Kind() != constant.Int {
-		return false
-	}
-	flag, ok := constant.Int64Val(tv.Value)
+	flag, ok := tempFileFlagValue(call.Args[1], c, 0)
 	mask, maskOK := constant.Int64Val(create.Val())
 	return ok && maskOK && flag&mask != 0
 }
