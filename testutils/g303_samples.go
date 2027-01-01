@@ -492,4 +492,44 @@ func main() {
 	write("/tmp/demo2")
 }
 `}, 0, gosec.NewConfig()},
+	{[]string{`
+package samples
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	f, err := os.OpenFile("/tmp/demo2", flags, 0600)
+	if err != nil {
+		fmt.Println("Error while opening!")
+	} else if err = f.Close(); err != nil {
+		fmt.Println("Error while closing!")
+	}
+	readOnly := os.O_RDONLY
+	f, err = os.OpenFile("/tmp/demo2", readOnly, 0600)
+	if err != nil {
+		fmt.Println("Error while opening!")
+	} else if err = f.Close(); err != nil {
+		fmt.Println("Error while closing!")
+	}
+	writeOnly := os.O_WRONLY
+	f, err = os.OpenFile("/tmp/demo2", writeOnly|os.O_CREATE, 0600)
+	if err != nil {
+		fmt.Println("Error while opening!")
+	} else if err = f.Close(); err != nil {
+		fmt.Println("Error while closing!")
+	}
+	mutated := os.O_CREATE
+	mutated = os.O_RDONLY
+	f, err = os.OpenFile("/tmp/demo2", mutated, 0600)
+	if err != nil {
+		fmt.Println("Error while opening!")
+	} else if err = f.Close(); err != nil {
+		fmt.Println("Error while closing!")
+	}
+}
+`}, 2, gosec.NewConfig()},
 }
