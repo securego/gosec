@@ -210,7 +210,7 @@ func CodeSnippet(file *os.File, start int64, end int64) (string, error) {
 			buf.WriteByte('\n')
 		}
 	}
-	return buf.String(), nil
+	return buf.String(), scanner.Err()
 }
 
 func codeSnippetStartLine(node ast.Node, fobj *token.File) int64 {
