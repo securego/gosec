@@ -180,9 +180,6 @@ func tempFileFlagValue(expr ast.Expr, c *gosec.Context, depth int) (int64, bool)
 	return 0, false
 }
 
-// createsFile reports whether the flag passed to os.OpenFile includes O_CREATE.
-// O_CREATE is looked up in the os package the code was type-checked against,
-// as its value depends on the target platform.
 func createsFile(call *ast.CallExpr, c *gosec.Context) bool {
 	_, obj := gosec.GetCallObject(call, c)
 	if obj == nil || obj.Pkg() == nil {
