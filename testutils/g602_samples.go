@@ -1673,4 +1673,100 @@ func main() {
 	fmt.Println(s[1])
 }
 `}, 0, gosec.NewConfig()},
+	// Range index used after a nested loop, slice of length 1: in bounds.
+	{[]string{`
+package main
+
+import "fmt"
+
+func show(rows [][]int) {
+	for i := range rows {
+		for range rows[i] {
+		}
+		fmt.Println(rows[i])
+	}
+}
+
+func main() {
+	show(make([][]int, 1))
+}
+`}, 0, gosec.NewConfig()},
+	// Range index used after a nested loop, empty slice: never executed.
+	{[]string{`
+package main
+
+import "fmt"
+
+func show(rows [][]int) {
+	for i := range rows {
+		for range rows[i] {
+		}
+		fmt.Println(rows[i])
+	}
+}
+
+func main() {
+	show(make([][]int, 0))
+}
+`}, 0, gosec.NewConfig()},
+	// Range index plus one after a nested loop: out of bounds on the last iteration.
+	{[]string{`
+package main
+
+import "fmt"
+
+func show(rows [][]int) {
+	for i := range rows {
+		for range rows[i] {
+		}
+		fmt.Println(rows[i+1])
+	}
+}
+
+func main() {
+	show(make([][]int, 3))
+}
+`}, 1, gosec.NewConfig()},
+	// Range index plus one: out of bounds on the last iteration.
+	{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	s := make([]int, 3)
+	for i := range s {
+		fmt.Println(s[i+1])
+	}
+}
+`}, 1, gosec.NewConfig()},
+	// Range index plus one, guarded by a length check: in bounds.
+	{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	s := make([]int, 3)
+	for i := range s {
+		if i+1 < len(s) {
+			fmt.Println(s[i+1])
+		}
+	}
+}
+`}, 0, gosec.NewConfig()},
+	// Index bounded by the length of a different, shorter slice: in bounds.
+	{[]string{`
+package main
+
+import "fmt"
+
+func main() {
+	s := make([]int, 3)
+	rest := s[1:]
+	for i := range rest {
+		fmt.Println(s[i+1])
+	}
+}
+`}, 0, gosec.NewConfig()},
 }

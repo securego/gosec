@@ -355,6 +355,22 @@ func runSliceBounds(pass *analysis.Pass) (result any, err error) {
 				}
 			}
 
+			// "i < len(s)" guards every access to s[i] in the blocks dominated by the
+			// then branch. processBlock only follows nested ifs, so it misses accesses
+			// after a nested loop, which is entered by a jump.
+			if i == 0 && isLenBound && len(block.Preds) == 1 {
+				guardedSlice := lenConditionSlice(binop)
+				for instr := range issues {
+					access, ok := instr.(*ssa.IndexAddr)
+					if !ok || access.X != guardedSlice || !block.Dominates(access.Block()) {
+						continue
+					}
+					if idxOffset, ok := extractIndexOffset(access.Index, loopVar); ok && lenOffset+idxOffset-1 < 0 {
+						delete(issues, instr)
+					}
+				}
+			}
+
 			var processBlock func(block *ssa.BasicBlock, depth int)
 			processBlock = func(block *ssa.BasicBlock, depth int) {
 				if depth == MaxDepth {
@@ -777,7 +793,16 @@ func (s *sliceBoundsState) extractIntValueIndexAddr(refinstr *ssa.IndexAddr, sli
 									return finalMaxV + offset, nil
 								}
 							}
-						} else if _, off, ok := extractLenBound(bin); ok {
+						} else if loopVar, off, ok := extractLenBound(bin); ok && lenConditionSlice(bin) == refinstr.X {
+							// The length of some other slice says nothing about this one.
+							// extractLenBound strips a constant from the left side, so for
+							// "p+1 < len" it bounds p, not p+1. boundAdjust below expects a
+							// bound on v, so undo that or the increment is subtracted twice.
+							if loopVar != v && bin.X == v {
+								_, vOffset := decomposeIndex(v)
+								_, loopVarOffset := decomposeIndex(loopVar)
+								off += vOffset - loopVarOffset
+							}
 							// Check for length bound (e.g. i < len(s) + off)
 							// Here the limit is effectively sliceCap
 							limit := sliceCap
